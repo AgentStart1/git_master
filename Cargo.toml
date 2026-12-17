@@ -7,7 +7,7 @@ edition = "2024"
 test-rpc = ["dep:serde"]
 
 [dependencies]
-gpui = "0.2.2"
+gpui = "0.3.0"
 git2 = "0.21.0"
 chrono = "0.4"
 tempfile = "3"

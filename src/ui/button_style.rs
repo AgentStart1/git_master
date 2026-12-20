@@ -29,6 +29,7 @@ pub fn primary(button: Stateful<Div>, enabled: bool) -> Stateful<Div> {
                         offset: point(px(0.0), px(0.0)),
                         blur_radius: px(1.0),
                         spread_radius: px(2.0),
+                        inset: false,
                     }])
                 })
         })

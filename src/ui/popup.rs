@@ -60,14 +60,14 @@ impl PopupBoundary {
                             .get()
                             .is_some_and(|bounds| bounds.contains(&event.position))
                     {
-                        this.close_popup(kind, window);
+                        this.close_popup(kind, window, cx);
                         cx.notify();
                     }
                 }),
             )
             .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
                 if kind.is_open(this) && event.keystroke.key == "escape" {
-                    this.close_popup(kind, window);
+                    this.close_popup(kind, window, cx);
                     cx.stop_propagation();
                     cx.notify();
                 }
@@ -75,17 +75,17 @@ impl PopupBoundary {
     }
 }
 impl GitMasterApp {
-    pub(crate) fn dismiss_open_popup(&mut self, window: &mut Window) -> bool {
+    pub(crate) fn dismiss_open_popup(&mut self, window: &mut Window, cx: &mut App) -> bool {
         let Some(kind) = PopupKind::ALL.into_iter().find(|kind| kind.is_open(self)) else {
             return false;
         };
-        self.close_popup(kind, window);
+        self.close_popup(kind, window, cx);
         true
     }
-    pub(super) fn close_popup(&mut self, kind: PopupKind, window: &mut Window) {
-        kind.close(self);
+    pub(super) fn close_popup(&mut self, kind: PopupKind, window: &mut Window, cx: &mut App) {
         if let Some(focus) = self.popup_focus.get(&kind) {
-            window.focus(focus);
+            window.focus(focus, cx);
         }
+        kind.close(self);
     }
 }

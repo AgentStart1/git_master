@@ -55,3 +55,23 @@ pub(crate) mod focus_visibility;
 
 mod markdown;
 pub(crate) mod popup;
+
+pub(crate) fn window_options(
+    title: &'static str,
+    size: gpui::Size<gpui::Pixels>,
+    cx: &gpui::App,
+) -> gpui::WindowOptions {
+    gpui::WindowOptions {
+        window_bounds: Some(gpui::WindowBounds::Windowed(gpui::Bounds::centered(
+            None, size, cx,
+        ))),
+        titlebar: Some(gpui::TitlebarOptions {
+            title: Some(title.into()),
+            appears_transparent: cfg!(windows),
+            ..Default::default()
+        }),
+        focus: true,
+        show: true,
+        ..Default::default()
+    }
+}

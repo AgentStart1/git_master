@@ -429,7 +429,7 @@ impl GitMasterApp {
                                 div()
                                     .flex()
                                     .flex_col()
-                                    .flex_grow()
+                                    .flex_grow(1.0)
                                     .overflow_x_hidden()
                                     .child(
                                         div()
@@ -564,7 +564,7 @@ impl GitMasterApp {
             |_, _, _| (),
             move |bounds, _, window, _cx| {
                 let height: f32 = bounds.size.height.into();
-                let max: f32 = handle.max_offset().height.into();
+                let max: f32 = handle.max_offset().y.into();
                 let offset: f32 = handle.offset().y.into();
                 let (thumb_height, thumb_top) = repo_scrollbar_geometry(height, max, offset);
                 window.paint_quad(fill(bounds, rgb(theme::palette().bg_base)));

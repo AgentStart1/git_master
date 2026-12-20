@@ -221,7 +221,7 @@ impl GitMasterApp {
                     .cursor_pointer()
             })
             .on_click(cx.listener(|this, _, window, cx| {
-                this.close_popup(super::popup::PopupKind::Workspace, window);
+                this.close_popup(super::popup::PopupKind::Workspace, window, cx);
                 this.run_batch(crate::batch_ops::BatchAction::Fetch, cx)
             }));
 
@@ -256,7 +256,7 @@ impl GitMasterApp {
                     .cursor_pointer()
             })
             .on_click(cx.listener(|this, _, window, cx| {
-                this.close_popup(super::popup::PopupKind::Workspace, window);
+                this.close_popup(super::popup::PopupKind::Workspace, window, cx);
                 this.confirm_batch_switch(window, cx);
             }));
 
@@ -280,7 +280,7 @@ impl GitMasterApp {
             .child(icon("folder", 18.0))
             .child("打开工作区")
             .on_click(cx.listener(|this, _event, window, cx| {
-                this.close_popup(super::popup::PopupKind::Workspace, window);
+                this.close_popup(super::popup::PopupKind::Workspace, window, cx);
                 cx.notify();
                 let receiver = cx.prompt_for_paths(PathPromptOptions {
                     files: false,
@@ -340,7 +340,7 @@ impl GitMasterApp {
                         .child(icon("file", 18.0))
                         .child("操作日志")
                         .on_click(cx.listener(|this, _, window, cx| {
-                            this.close_popup(super::popup::PopupKind::Workspace, window);
+                            this.close_popup(super::popup::PopupKind::Workspace, window, cx);
                             this.open_logs(cx);
                             cx.notify();
                         })),
@@ -379,7 +379,7 @@ impl GitMasterApp {
                             .cursor_pointer()
                             .child(label)
                             .on_click(cx.listener(move |this, _, window, cx| {
-                                this.close_popup(super::popup::PopupKind::Workspace, window);
+                                this.close_popup(super::popup::PopupKind::Workspace, window, cx);
                                 this.start_scan(path.clone(), cx);
                             })),
                     ),

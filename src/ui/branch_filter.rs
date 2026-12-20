@@ -10,12 +10,17 @@ pub enum BranchPicker {
     Checkout,
 }
 impl GitMasterApp {
-    pub(super) fn close_branch_picker(&mut self, picker: BranchPicker, window: &mut Window) {
+    pub(super) fn close_branch_picker(
+        &mut self,
+        picker: BranchPicker,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        if let Some(focus) = self.branch_trigger_focus.get(&picker) {
+            window.focus(focus, cx);
+        }
         self.branch_picker = None;
         self.branch_keyboard_index = None;
-        if let Some(focus) = self.branch_trigger_focus.get(&picker) {
-            window.focus(focus);
-        }
     }
     pub(super) fn render_repository_header(&self, cx: &mut Context<Self>) -> AnyElement {
         let Some(detail) = self.detail.as_ref() else {
@@ -135,11 +140,11 @@ impl GitMasterApp {
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.branch_keyboard_index = None;
                     if open {
-                        this.close_branch_picker(picker, window);
+                        this.close_branch_picker(picker, window, cx);
                     } else {
                         this.branch_picker = Some(picker);
                         if let Some(focus) = &this.branch_menu_focus {
-                            window.focus(focus);
+                            window.focus(focus, cx);
                         }
                     }
                     cx.notify();
@@ -303,7 +308,7 @@ impl GitMasterApp {
                             if picker == BranchPicker::Display {
                                 this.toggle_log_branch(name.clone(), cx);
                             } else if !current {
-                                this.close_branch_picker(picker, window);
+                                this.close_branch_picker(picker, window, cx);
                                 this.run_log_action(LogAction::Checkout(name.clone()), cx);
                             }
                         })),
@@ -338,7 +343,7 @@ impl GitMasterApp {
             .id("branch-popover")
             .on_mouse_down_out(cx.listener(move |this, _, window, cx| {
                 if this.branch_picker == Some(picker) {
-                    this.close_branch_picker(picker, window);
+                    this.close_branch_picker(picker, window, cx);
                     cx.notify();
                 }
             }))
@@ -347,7 +352,7 @@ impl GitMasterApp {
             })
             .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
                 if event.keystroke.key == "escape" {
-                    this.close_branch_picker(picker, window);
+                    this.close_branch_picker(picker, window, cx);
                     cx.stop_propagation();
                     cx.notify();
                     return;
@@ -382,7 +387,7 @@ impl GitMasterApp {
                         };
                         this.branch_keyboard_index = Some(next);
                         if let Some(f) = &this.branch_menu_focus {
-                            window.focus(f);
+                            window.focus(f, cx);
                         }
                         cx.stop_propagation();
                         cx.notify();
@@ -401,7 +406,7 @@ impl GitMasterApp {
                             if picker == BranchPicker::Display {
                                 this.toggle_log_branch(name, cx);
                             } else {
-                                this.close_branch_picker(picker, window);
+                                this.close_branch_picker(picker, window, cx);
                                 this.run_log_action(LogAction::Checkout(name), cx);
                             }
                             cx.stop_propagation();

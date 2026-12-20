@@ -221,7 +221,7 @@ impl GitMasterApp {
                             if write_disabled {
                                 return;
                             }
-                            this.close_popup(super::popup::PopupKind::Remote, window);
+                            this.close_popup(super::popup::PopupKind::Remote, window, cx);
                             this.confirm_reset_selected_to_remote(remote_name.clone(), window, cx);
                         }));
 
@@ -318,6 +318,7 @@ impl GitMasterApp {
                                                                 this.close_popup(
                                                                     super::popup::PopupKind::Remote,
                                                                     window,
+                                                                    cx,
                                                                 );
                                                                 cx.notify();
                                                                 cx.write_to_clipboard(
@@ -363,6 +364,7 @@ impl GitMasterApp {
                                                                 this.close_popup(
                                                                     super::popup::PopupKind::Remote,
                                                                     window,
+                                                                    cx,
                                                                 );
                                                                 if !this.busy {
                                                                     this.reload_current_detail(cx);
@@ -465,7 +467,7 @@ impl GitMasterApp {
                                                                 this.overview_remote =
                                                                     Some(name.clone());
                                                                 this.overview_reference = None;
-                                                                this.close_popup(super::popup::PopupKind::RemotePicker, window);
+                                                                this.close_popup(super::popup::PopupKind::RemotePicker, window, cx);
                                                                 this.remote_menu = None;
                                                                 cx.notify();
                                                             },

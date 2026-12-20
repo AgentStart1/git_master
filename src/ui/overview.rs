@@ -413,6 +413,7 @@ impl GitMasterApp {
                                                             this.close_popup(
                                                                 super::popup::PopupKind::Reference,
                                                                 window,
+                                                                cx,
                                                             );
                                                             cx.notify();
                                                         },

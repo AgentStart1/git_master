@@ -45,13 +45,6 @@ pub(super) fn paint_with(
     }
 }
 
-impl IntoElement for Observed {
-    type Element = Self;
-    fn into_element(self) -> Self {
-        self
-    }
-}
-
 impl Element for Observed {
     type RequestLayoutState = ();
     type PrepaintState = ();

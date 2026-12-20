@@ -38,7 +38,7 @@ impl GitMasterApp {
             return;
         };
         if let Some(picker) = self.branch_picker {
-            self.close_branch_picker(picker, window);
+            self.close_branch_picker(picker, window, cx);
         }
         self.close_context_menu();
         self.busy = true;

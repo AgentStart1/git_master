@@ -225,7 +225,7 @@ impl GitMasterApp {
         let Some(layout) = self.commit_canvas_layout.as_ref().cloned() else {
             return div()
                 .flex()
-                .flex_grow()
+                .flex_grow(1.0)
                 .items_center()
                 .justify_center()
                 .text_sm()
@@ -641,7 +641,7 @@ impl GitMasterApp {
             .id("commit-canvas")
             .relative()
             .flex()
-            .flex_grow()
+            .flex_grow(1.0)
             .overflow_hidden()
             .bg(rgb(theme::palette().bg_base))
             .cursor_move()
@@ -684,7 +684,7 @@ impl GitMasterApp {
                     this.commit_canvas_interaction = None;
                 }),
             )
-            .on_scroll_wheel(cx.listener(|this, event: &ScrollWheelEvent, _window, cx| {
+            .on_scroll(cx.listener(|this, event: &ScrollEvent, _window, cx| {
                 this.zoom_commit_canvas(event);
                 cx.stop_propagation();
                 cx.notify();

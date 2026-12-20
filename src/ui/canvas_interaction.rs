@@ -85,7 +85,7 @@ impl GitMasterApp {
         true
     }
 
-    pub(super) fn zoom_commit_canvas(&mut self, event: &ScrollWheelEvent) {
+    pub(super) fn zoom_commit_canvas(&mut self, event: &ScrollEvent) {
         let Some(repository_path) = self
             .commit_canvas_layout
             .as_ref()

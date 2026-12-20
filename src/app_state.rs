@@ -79,8 +79,7 @@ pub struct GitMasterApp {
     pub batch_result: Option<crate::batch_ops::BatchResult>,
     pub branch_picker: Option<crate::ui::branch_filter::BranchPicker>,
 
-    pub log_window: Option<WindowHandle<crate::ui::log_viewer::LogsWindow>>,
-    pub log_window_generation: u64,
+    pub(crate) log_window: crate::ui::log_viewer::LogsWindowState,
     #[cfg(feature = "test-rpc")]
     pub logs_tree_provider: crate::test_rpc::server::ViewTreeProvider,
     #[cfg(feature = "test-rpc")]
@@ -177,8 +176,7 @@ impl GitMasterApp {
             narrow_details_open: false,
             batch_result: None,
             branch_picker: None,
-            log_window: None,
-            log_window_generation: 0,
+            log_window: Default::default(),
             #[cfg(feature = "test-rpc")]
             logs_tree_provider: Default::default(),
             #[cfg(feature = "test-rpc")]
@@ -754,7 +752,7 @@ impl Render for GitMasterApp {
         self.ensure_search_inputs(cx);
         if self.blocked_action.is_some() && self.blocked_focus.is_none() {
             let focus = cx.focus_handle();
-            window.focus(&focus);
+            window.focus(&focus, cx);
             self.blocked_focus = Some(focus);
         }
         let top_bar = self.render_top_bar(window, cx);
@@ -774,23 +772,23 @@ impl Render for GitMasterApp {
 
         let root = div()
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
-                if event.keystroke.key == "escape" && this.dismiss_open_popup(window) {
+                if event.keystroke.key == "escape" && this.dismiss_open_popup(window, cx) {
                     cx.stop_propagation();
                     cx.notify();
                     return;
                 }
                 if event.keystroke.key == "k" && event.keystroke.modifiers.control {
                     if let Some(input) = &this.repo_search {
-                        window.focus(&input.read(cx).focus_handle(cx));
+                        window.focus(&input.read(cx).focus_handle(cx), cx);
                     }
                     cx.stop_propagation();
                     return;
                 }
                 if event.keystroke.key == "tab" {
                     if event.keystroke.modifiers.shift {
-                        window.focus_prev();
+                        window.focus_prev(cx);
                     } else {
-                        window.focus_next();
+                        window.focus_next(cx);
                     }
                     cx.stop_propagation();
                 }

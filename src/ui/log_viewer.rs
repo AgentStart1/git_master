@@ -2,8 +2,12 @@ use super::focus_visibility::KeyboardFocusStyle;
 use gpui::*;
 
 use super::theme;
+#[cfg(feature = "test-rpc")]
 use crate::app_state::GitMasterApp;
 use crate::log_viewer::{LogViewerHost, State, Viewer};
+
+mod lifecycle;
+pub(crate) use lifecycle::LogsWindowState;
 
 pub struct LogsWindow {
     viewer: Viewer,
@@ -21,6 +25,8 @@ pub struct LogsWindow {
     reading: bool,
     manual_requested: bool,
     completed_reads: u64,
+    close_subscription: Option<Subscription>,
+    file_prompt_task: Option<Task<()>>,
     poll_task: Option<Task<()>>,
     #[cfg(feature = "test-rpc")]
     poll_ticks: u64,
@@ -36,122 +42,6 @@ pub struct LogsWindow {
     view_revision: u64,
     #[cfg(feature = "test-rpc")]
     publication_owner: (WeakEntity<GitMasterApp>, u64),
-}
-
-impl GitMasterApp {
-    pub(crate) fn open_logs(&mut self, cx: &mut Context<'_, Self>) {
-        if let Some(handle) = self.log_window {
-            if handle
-                .update(cx, |_, window, _| window.activate_window())
-                .is_ok()
-            {
-                return;
-            }
-        }
-        self.log_window_generation += 1;
-        let generation = self.log_window_generation;
-        let parent = cx.entity().downgrade();
-        #[cfg(feature = "test-rpc")]
-        let provider = self.logs_tree_provider.clone();
-        #[cfg(feature = "test-rpc")]
-        if let Ok(mut tree) = provider.lock() {
-            *tree = None;
-        }
-        let bounds = Bounds::centered(None, size(px(1440.0), px(1024.0)), cx);
-        let result = cx.open_window(
-            WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(bounds)),
-                titlebar: Some(TitlebarOptions {
-                    title: Some("Git Master · 操作日志".into()),
-                    appears_transparent: cfg!(windows),
-                    ..Default::default()
-                }),
-                focus: true,
-                show: true,
-                ..Default::default()
-            },
-            move |_, cx| {
-                cx.new(|cx| {
-                    #[cfg(feature = "test-rpc")]
-                    let publication_owner = (parent.clone(), generation);
-                    cx.on_release(move |_, cx| {
-                        parent
-                            .update(cx, |this, cx| {
-                                if this.log_window_generation == generation {
-                                    this.log_window = None;
-                                    #[cfg(feature = "test-rpc")]
-                                    if let Ok(mut tree) = this.logs_tree_provider.lock() {
-                                        *tree = None;
-                                    }
-                                    cx.notify();
-                                }
-                            })
-                            .ok();
-                    })
-                    .detach();
-                    let mut view = LogsWindow {
-                        viewer: Viewer::new(),
-                        selected_row: None,
-                        file_notice: None,
-                        buffer_banner_dismissed: false,
-                        selected_file: None,
-                        scroll: ListState::new(1, ListAlignment::Top, px(100.0)),
-                        rows: vec![String::new()].into(),
-                        tail_bounds: Default::default(),
-                        input_revision: 0,
-                        frame_revision: 0,
-                        pending_end_check: None,
-                        window_size: None,
-                        reading: false,
-                        manual_requested: false,
-                        completed_reads: 0,
-                        poll_task: None,
-                        #[cfg(feature = "test-rpc")]
-                        poll_ticks: 0,
-                        #[cfg(feature = "test-rpc")]
-                        active_read_manual: false,
-                        revision: 0,
-                        task: None,
-                        #[cfg(feature = "test-rpc")]
-                        bounds_registry: Default::default(),
-                        #[cfg(feature = "test-rpc")]
-                        tree_provider: provider,
-                        #[cfg(feature = "test-rpc")]
-                        view_revision: 0,
-                        #[cfg(feature = "test-rpc")]
-                        publication_owner,
-                    };
-                    view.refresh(true, cx);
-                    view.poll_task = Some(cx.spawn(async move |entity, cx| {
-                        loop {
-                            cx.background_executor()
-                                .timer(std::time::Duration::from_secs(1))
-                                .await;
-                            if entity
-                                .update(cx, |this, cx| {
-                                    #[cfg(feature = "test-rpc")]
-                                    {
-                                        this.poll_ticks += 1;
-                                        cx.notify();
-                                    }
-                                    this.refresh(false, cx);
-                                })
-                                .is_err()
-                            {
-                                break;
-                            }
-                        }
-                    }));
-                    view
-                })
-            },
-        );
-        match result {
-            Ok(handle) => self.log_window = Some(handle),
-            Err(error) => self.set_failure(format!("Cannot open logs: {error}")),
-        }
-        cx.notify();
-    }
 }
 
 impl LogsWindow {
@@ -252,7 +142,7 @@ impl LogsWindow {
             multiple: false,
             prompt: Some("选择日志文件".into()),
         });
-        cx.spawn(async move |entity, cx| {
+        self.file_prompt_task = Some(cx.spawn(async move |entity, cx| {
             if let Ok(Ok(Some(paths))) = receiver.await {
                 if let Some(path) = paths.into_iter().next() {
                     entity
@@ -264,8 +154,7 @@ impl LogsWindow {
                         .ok();
                 }
             }
-        })
-        .detach();
+        }));
     }
     fn track(&self, id: &str, element: impl IntoElement) -> AnyElement {
         #[cfg(feature = "test-rpc")]
@@ -634,21 +523,19 @@ impl LogsWindow {
                             .flex_1()
                             .min_h(px(0.0))
                             .overflow_hidden()
-                            .on_scroll_wheel(cx.listener(
-                                |this, event: &ScrollWheelEvent, _, cx| {
-                                    this.input_revision += 1;
-                                    let delta = event.delta.pixel_delta(px(16.0)).y;
-                                    if delta > px(0.0) {
-                                        this.pending_end_check = None;
-                                        this.viewer.following = false;
-                                        cx.notify();
-                                    } else if delta < px(0.0) {
-                                        // Validate the actual final row after this input is painted.
-                                        this.pending_end_check = Some(this.input_revision);
-                                        cx.notify();
-                                    }
-                                },
-                            ))
+                            .on_scroll(cx.listener(|this, event: &ScrollEvent, _, cx| {
+                                this.input_revision += 1;
+                                let delta = event.delta.pixel_delta(px(16.0)).y;
+                                if delta > px(0.0) {
+                                    this.pending_end_check = None;
+                                    this.viewer.following = false;
+                                    cx.notify();
+                                } else if delta < px(0.0) {
+                                    // Validate the actual final row after this input is painted.
+                                    this.pending_end_check = Some(this.input_revision);
+                                    cx.notify();
+                                }
+                            }))
                             .flex()
                             .flex_col()
                             .p(px(14.0))
@@ -770,9 +657,9 @@ impl Render for LogsWindow {
             .on_key_down(|event: &KeyDownEvent, window, cx| {
                 if event.keystroke.key == "tab" {
                     if event.keystroke.modifiers.shift {
-                        window.focus_prev();
+                        window.focus_prev(cx);
                     } else {
-                        window.focus_next();
+                        window.focus_next(cx);
                     }
                     cx.stop_propagation();
                 }
@@ -894,7 +781,7 @@ impl Render for LogsWindow {
         let panel = self.track("logs-root", super::focus_visibility::track_input(panel));
         super::log_geometry::after_paint(panel, move |cx| {
             entity.update(cx, |this, cx| {
-                if this.frame_revision != frame_revision {
+                if this.close_subscription.is_none() || this.frame_revision != frame_revision {
                     return;
                 }
                 #[cfg(feature = "test-rpc")]
@@ -903,7 +790,7 @@ impl Render for LogsWindow {
                         .publication_owner
                         .0
                         .read_with(cx, |parent, _| {
-                            parent.log_window_generation != this.publication_owner.1
+                            !parent.log_window.owns(this.publication_owner.1)
                         })
                         .unwrap_or(false)
                     {

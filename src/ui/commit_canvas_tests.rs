@@ -352,6 +352,35 @@ fn dragging_the_background_pans_the_repository_canvas() {
 }
 
 #[::core::prelude::v1::test]
+fn line_and_pixel_scroll_zoom_the_canvas_without_panning() {
+    let mut app = GitMasterApp::new();
+    let layout = build_layout(&reference_graph(vec![]));
+    let path = layout.repository_path.clone();
+    let pan = CanvasPoint::new(26.0, 42.0);
+    app.commit_canvas_layout = Some(layout);
+    app.commit_canvas_states.insert(
+        path.clone(),
+        CommitCanvasState {
+            pan,
+            ..Default::default()
+        },
+    );
+
+    app.zoom_commit_canvas(&ScrollEvent {
+        delta: ScrollDelta::Lines(point(0.0, -1.0)),
+        ..Default::default()
+    });
+    assert!(app.commit_canvas_states[&path].zoom > 1.0);
+    app.zoom_commit_canvas(&ScrollEvent {
+        delta: ScrollDelta::Pixels(point(px(0.0), px(16.0))),
+        ..Default::default()
+    });
+    let state = &app.commit_canvas_states[&path];
+    assert!((state.zoom - 1.0).abs() < 1e-6);
+    assert_eq!(state.pan, pan);
+}
+
+#[::core::prelude::v1::test]
 fn expanding_history_preserves_existing_nodes_pan_zoom_and_dragged_positions() {
     let mut graph = CommitGraph {
         current_branch: "main".into(),

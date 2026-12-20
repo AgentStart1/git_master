@@ -49,3 +49,38 @@ pub fn icon(name: &'static str, size: f32) -> Svg {
         .flex_shrink_0()
         .text_color(rgb(super::theme::palette().text_primary))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::Icons;
+    use gpui::{AssetSource, SvgRenderer};
+    use std::{path::Path, sync::Arc};
+
+    #[test]
+    fn bundled_icon_names_load_and_rasterize_with_gpui() {
+        let icons = Arc::new(Icons);
+        let renderer = SvgRenderer::new(icons.clone());
+        let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/icons");
+        let mut count = 0;
+        for entry in directory.read_dir().unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().is_none_or(|ext| ext != "svg") {
+                continue;
+            }
+            let name = path.file_stem().unwrap().to_str().unwrap();
+            let bytes = icons.load(name).unwrap().expect("missing bundled icon");
+            assert_eq!(bytes.as_ref(), std::fs::read(&path).unwrap(), "{name}");
+            let frame = renderer.render_single_frame(&bytes, 1.0).unwrap();
+            assert!(
+                frame
+                    .as_bytes(0)
+                    .unwrap()
+                    .chunks_exact(4)
+                    .any(|pixel| pixel[3] != 0),
+                "empty icon: {name}"
+            );
+            count += 1;
+        }
+        assert!(count > 0);
+    }
+}

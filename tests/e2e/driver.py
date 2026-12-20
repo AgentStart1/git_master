@@ -192,6 +192,8 @@ class App:
         # Importing on Windows sets process DPI awareness before translating coordinates.
         import pyautogui
         pyautogui.PAUSE = 0.05
+        if getattr(self, "probe", None):
+            return self.probe.point(node_id, fraction, scroll)
         tree = self.wait(lambda tree: (node := find(tree, node_id)) and (scroll or node.get("interactive")) and node.get("bounds"), f"clickable {node_id}")
         bounds = find(tree, node_id)["bounds"]
         return self.screen_point(node_id, (bounds["x"], bounds["y"], bounds["width"], bounds["height"]), fraction)
@@ -228,6 +230,10 @@ class App:
         if picker and not (self.node(node_id) or {}).get("bounds"):
             self.click(picker, await_operation=False)
         position = self.point(node_id)
+        if getattr(self, "probe", None):
+            self.probe.record("click", control=node_id)
+            pyautogui.click(*position, button=button)
+            return
         before = self.tree()
         pyautogui.click(*position, button=button)
         if button == "left" and node_id in ("fetch-all-btn", "switch-all-main-btn"):
@@ -302,16 +308,22 @@ class App:
             (self.artifacts / "screenshot-error.txt").write_text(str(error), encoding="utf-8")
 
         try:
-            logs = snapshot(self.proc.pid, "Git Master · 操作日志")
+            probe = getattr(self, "log_probe", None)
+            logs = snapshot(self.proc.pid, "Git Master · 操作日志",
+                            probe.logs.expected_window if probe else None, probe)
             if logs:
                 (self.artifacts / "logs-view-tree.json").write_text(json.dumps(logs, ensure_ascii=False, indent=2), encoding="utf-8")
-                import copy
-                log_window = copy.copy(self)
-                log_window.window_title = "Git Master · 操作日志"
-                x, y, width, height = log_window.window_geometry()
-                pyautogui.screenshot(region=(x, y, width, height)).save(self.artifacts / "logs-window.png")
         except Exception as error:
             (self.artifacts / "logs-diagnostics-error.txt").write_text(str(error), encoding="utf-8")
+        try:
+            import copy
+            import pyautogui
+            log_window = copy.copy(self)
+            log_window.window_title = "Git Master · 操作日志"
+            x, y, width, height = log_window.window_geometry()
+            pyautogui.screenshot(region=(x, y, width, height)).save(self.artifacts / "logs-window.png")
+        except Exception as error:
+            (self.artifacts / "logs-screenshot-error.txt").write_text(str(error), encoding="utf-8")
 
     def close(self):
         self.listeners.close()

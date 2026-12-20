@@ -5,16 +5,9 @@ import sys
 import time
 import uuid
 
-from accessibility import controls, _description, revision
+from accessibility import live_description, revision
+from log_view import bind_controls
 from log_events import subscribe
-
-
-def live_description(item):
-    if sys.platform != "win32":
-        import pyatspi
-        item.clear_cache()
-        assert not item.getState().contains(pyatspi.STATE_DEFUNCT), "defunct log node"
-    return _description(item)
 
 
 class LogProbe:
@@ -22,16 +15,14 @@ class LogProbe:
         self.logs = logs
         self.start = time.perf_counter()
         self.token = uuid.uuid4().hex[:12]
-        nodes = {}
-        for item in controls(logs.proc.pid, logs.window_title):
-            key = (item.native.element_info.automation_id if sys.platform == "win32"
-                   else item.native.get_accessible_id())
-            if key in ("logs-refresh", "logs-follow", "logs-status", "logs-viewport", "logs-content", "logs-select"):
-                assert key not in nodes, "ambiguous log window"
-                nodes[key] = item
+        from driver import wait_for
+        self.closed = False
+        logs.listeners.callback(setattr, self, "closed", True)
+        self.nodes = nodes = wait_for(lambda: bind_controls(logs), description="log controls")
+        self.interruptions = 0
         self.status = nodes["logs-status"].native
         self.viewport = nodes["logs-viewport"].native
-        logs.expected_window = nodes["logs-status"].window
+        assert logs.expected_window == nodes["logs-status"].window
         assert all(n.window == logs.expected_window for n in nodes.values())
         self.refresh = nodes["logs-refresh"]
         self.follow = nodes["logs-follow"]
@@ -49,8 +40,26 @@ class LogProbe:
         with (self.logs.artifacts / "native-refresh.jsonl").open("a", encoding="utf8") as out:
             print(json.dumps(row, ensure_ascii=False), file=out)
 
+    def point(self, key, fraction, scroll):
+        from driver import wait_for
+
+        def target():
+            assert not self.closed, "closed log window"
+            node = self.nodes[key]
+            assert node.window == self.logs.expected_window
+            if sys.platform != "win32":
+                node.native.clear_cache()
+            if not scroll and not (node.enabled and node.can_activate):
+                return None
+            bounds = node.live_bounds()
+            if min(bounds[2:]) > 0:
+                return self.logs.screen_point(key, bounds, fraction)
+
+        return wait_for(target, description=f"live log target {key}")
+
     def click(self, key="logs-refresh"):
         import pyautogui
+        assert not self.closed, "closed log window"
         button = {"logs-refresh": self.refresh, "logs-follow": self.follow}[key]
         assert button.enabled and button.can_activate
         point = self.logs.screen_point(key, button.live_bounds())
@@ -68,7 +77,10 @@ class LogProbe:
             self.status.clear_cache()
             name = self.status.name
         pending = live_description(self.viewport) == "有待显示的更新" if viewport else None
-        if before != live_description(self.status):
+        after = live_description(self.status)
+        if before != after:
+            if hasattr(self, "logs"):
+                self.record("discard", stage="status", before=stamp, after=revision(after))
             return None
         assert name, "missing native log status name"
         return (*stamp, "Cannot read" in name, pending)

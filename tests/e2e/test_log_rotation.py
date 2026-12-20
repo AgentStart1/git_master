@@ -4,7 +4,6 @@ import sys
 import uuid
 import pytest
 from accessibility import control
-from log_probe import LogProbe
 from driver import find, git
 from test_logs import (setup, open_logs, ready, log_path, log_state, end_visible,
                        anchor, assert_same_anchor, scroll_up_and_pause)
@@ -23,7 +22,7 @@ ROLLOVER = "new-year" if sys.platform == "linux" else "atomic-replace"
 
 
 def baseline_refresh(logs):
-    probe = logs.probe or LogProbe(logs)
+    probe = logs.probe
     return probe.fresh_auto(error=False)
 
 
@@ -73,7 +72,6 @@ def test_rotation_replaces_the_tail_and_preserves_follow_mode(
     old = "".join(f"OLD_{prefix}_{i}: {'中' * 50}\n" for i in range(3000)).encode()
     # GPUI checks the very first completion. Here verify the published bounded
     # tail and painted rows without making desktop rendering race a one-second poll.
-    LogProbe(logs)
     path.write_bytes(old)
     tree = published(logs, f"OLD_{prefix}_2999")
     assert find(tree, "logs-content")["text"].endswith("中" * 50)
@@ -249,7 +247,6 @@ def test_native_bounded_tail(app_factory, isolated_git, payload):
         lines = [f"OLD_{i}" for i in range(3000)]
         data = ("\n".join(lines) + "\n").encode()
         expected = "\n".join(lines[-2000:])
-    LogProbe(logs)
     path.write_bytes(data)
     tree = published(logs, expected[-32:])
     assert find(tree, "logs-content")["text"] == expected

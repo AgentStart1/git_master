@@ -115,6 +115,7 @@ def test_live_desktop_bounds_move_once_with_window(monkeypatch, origin, key):
     app.wait = lambda predicate, description: button
     probe = LogProbe.__new__(LogProbe)
     probe.logs = app
+    probe.closed = False
     probe.record = lambda event, **fields: None
     clicks = []
     monkeypatch.setitem(sys.modules, "pyautogui", SimpleNamespace(
@@ -122,11 +123,16 @@ def test_live_desktop_bounds_move_once_with_window(monkeypatch, origin, key):
     target = SimpleNamespace(enabled=True, can_activate=True,
                              live_bounds=lambda: tuple(button["bounds"].values()))
     probe.refresh, probe.follow = (target, None) if key == "logs-refresh" else (None, target)
+    app.probe = probe
+    app.expected_window = target.window = "current"
+    target.native = SimpleNamespace(clear_cache=lambda: None)
+    probe.nodes = {key: target}
+    app.tree = lambda: pytest.fail("point or click requested a full tree")
     for x, y in (origin, (origin[0] + 45, origin[1] - 25)):
         app.window_geometry = lambda: (x, y, 400, 320)
         button["bounds"] = dict(x=x + 40, y=y + 10, width=60, height=28)
         assert app.point(key) == (x + 70, y + 24)
-        probe.click(key)
+        (probe.click if (x, y) == origin else app.click)(key)
         assert clicks[-1] == (x + 70, y + 24)
     assert len(clicks) == 2
 

@@ -2,6 +2,7 @@
 from dataclasses import dataclass
 import re
 import sys
+import time
 
 
 @dataclass
@@ -54,7 +55,7 @@ class Control:
             raise AssertionError(f"No activation action on {self.name}")
 
 
-def controls(pid, title, *, status_only=False):
+def controls(pid, title, *, status_only=False, skip_rows=False):
     if sys.platform == "win32":
         from pywinauto import Desktop
         from comtypes import COMError
@@ -69,7 +70,8 @@ def controls(pid, title, *, status_only=False):
                 stack = [(item, None) for item in reversed(window.children())]
                 while stack:
                     item, parent = stack.pop()
-                    stack.extend((child, item) for child in reversed(item.children()))
+                    if not skip_rows or item.element_info.automation_id != "logs-viewport":
+                        stack.extend((child, item) for child in reversed(item.children()))
                     info = item.element_info
                     if status_only and info.automation_id != "logs-status":
                         continue
@@ -94,7 +96,10 @@ def controls(pid, title, *, status_only=False):
                         item, parent = stack.pop()
                         if item is None or item.getState().contains(pyatspi.STATE_DEFUNCT):
                             continue
-                        stack.extend((child, item) for child in reversed(list(item)))
+                        if skip_rows:
+                            item.clear_cache()
+                        if not skip_rows or item.get_accessible_id() != "logs-viewport":
+                            stack.extend((child, item) for child in reversed(list(item)))
                         if status_only and item.get_accessible_id() != "logs-status":
                             continue
                         if "Component" not in item.get_interfaces():
@@ -147,6 +152,14 @@ def _description(native):
     return native.description or ""
 
 
+def live_description(item):
+    if sys.platform != "win32":
+        import pyatspi
+        item.clear_cache()
+        assert not item.getState().contains(pyatspi.STATE_DEFUNCT), "defunct log node"
+    return _description(item)
+
+
 def _log_stamp(pid, title):
     status = next(controls(pid, title, status_only=True), None)
     if status is None:
@@ -162,6 +175,7 @@ def _snapshot(pid, title, expected_window=None, probe=None):
     # Bracket the entire enumeration, including the optional truncation notice.
     window = expected_window
     for attempt in range(3):
+        started = time.perf_counter()
         before = probe.stamp() if probe else _log_stamp(pid, title)
         if before is None:
             assert expected_window is None, "bound log window unavailable"
@@ -180,6 +194,10 @@ def _snapshot(pid, title, expected_window=None, probe=None):
         if before[1] == tree["state"]["refresh"] == after[1]:
             tree["state"]["retries"] = attempt
             return tree
+        if probe:
+            probe.record("discard", stage="diagnostic-tree", reason="refresh changed",
+                         stamps=[before[1], tree["state"]["refresh"], after[1]],
+                         duration_ms=round((time.perf_counter() - started) * 1000, 2))
     raise AssertionError("log refresh crossed three consecutive collections")
 
 
@@ -272,7 +290,13 @@ def _read_tree(pid, title, window_id=None):
         assert "logs-status" in by_id, "missing log refresh status"
         state["refresh"] = by_id["logs-status"]["description"]
         state["completed"] = revision(state["refresh"]) is not None
-    if not is_main and "logs-content" in by_id:
+        return finish_log_tree(root, by_id)
+    return root
+
+
+def finish_log_tree(root, by_id):
+    state = root["state"]
+    if "logs-content" in by_id:
         panel = by_id["logs-content"]
         viewport = by_id.get("logs-viewport", {}).get("bounds")
         rows = sorted((v for k, v in by_id.items() if k.startswith("logs-row-") and v["bounds"]),
@@ -304,5 +328,5 @@ def _read_tree(pid, title, window_id=None):
             "refresh_error": error if "Cannot read" in error else None,
             "truncated": "logs-truncated" in by_id,
             "path": path, "phase": "ready" if path else "loading",
-            "following": "暂停跟随" in [v["text"] for v in by_id.values()]}})
+            "following": by_id["logs-follow"]["text"] == "暂停跟随"}})
     return root

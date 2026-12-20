@@ -8,7 +8,8 @@ import sys
 import time
 import pytest
 from log_probe import LogProbe, revision
-from accessibility import snapshot
+from log_view import TITLE, log_root, stable_view
+from contextlib import ExitStack
 from driver import find, text, make_repo, git, wait_for, assert_copied_text
 from test_task_status import screenshot
 
@@ -18,12 +19,19 @@ def open_logs(app):
     app.click("open-logs-btn")
     logs = copy.copy(app)
     logs.window = None
-    logs.window_title = "Git Master · 操作日志"
-    logs.expected_window = logs.probe = None
+    logs.window_title = TITLE
+    root = wait_for(lambda: log_root(app.proc.pid), description="painted log window")
+    logs.expected_window = root.window
+    logs.window_geometry()
+    if sys.platform == "win32":
+        assert logs.window == root.window[0]
+    assert not getattr(app, "log_listeners", None), "previous window still bound"
+    logs.listeners = app.log_listeners = app.listeners.enter_context(ExitStack())
+    app.log_probe = LogProbe(logs)
 
     def tree():
         started = time.perf_counter()
-        value = snapshot(app.proc.pid, logs.window_title, logs.expected_window, logs.probe)
+        value = stable_view(logs.probe)
         # Capture the observation handed to the assertion, not a later failure-time read.
         if value and find(value, "logs-panel"):
             state = log_state(value)
@@ -32,23 +40,30 @@ def open_logs(app):
                                                   "following", "display_rows", "painted_rows")}
             record.update(refresh=state["refresh"] if state["completed"] else "incomplete",
                           error=bool(state["refresh_error"]),
-                          retries=value["state"]["retries"], size=len(body),
+                          stamps=logs.probe.last_trace, size=len(body),
                           sha256=hashlib.sha256(body).hexdigest())
-            if logs.probe:
-                logs.probe.record("tree", duration_ms=round((time.perf_counter() - started) * 1000, 2),
-                                  **record)
+            row = find(value, "logs-visible-anchor")
+            if row:
+                record.update(index=row["state"]["index"], y=row["bounds"]["y"],
+                              row_hash=hashlib.sha256(row["text"].encode()).hexdigest())
+            logs.probe.record("view", duration_ms=round((time.perf_counter() - started) * 1000, 2),
+                              **record)
             with (logs.artifacts / "log-observations.jsonl").open("a", encoding="utf-8") as output:
                 print(json.dumps(record, ensure_ascii=False), file=output)
         logs.last_tree = value
         return value
-    logs.tree = tree
-    logs.wait(lambda t: find(t, "logs-root"), "initial log window paint")
-    logs.window_geometry()  # Xvfb must explicitly activate each new native window.
+    # Preserve App.wait's single deadline. Direct tree() callers also need
+    # a coherent observation when a virtual row disappears during scrolling.
+    logs.tree = lambda: wait_for(tree, description="painted log display")
+    logs.wait = lambda predicate, description="log display": wait_for(
+        lambda: value if predicate(value := tree()) else None, description=description)
     return logs
 
 
 def closed(app):
-    return app.wait(lambda _: snapshot(app.proc.pid, "Git Master · 操作日志") is None, "log window closed")
+    wait_for(lambda: log_root(app.proc.pid) is None, description="log window closed")
+    app.log_listeners.close()
+    app.log_listeners = app.log_probe = None
 
 
 def ready(app, contains):
@@ -151,19 +166,23 @@ def scroll_up_and_pause(logs, steps, *, position=anchor):
 def settled_paused_scroll(logs, *, position=anchor):
     candidate = None
     since = None
+
     def settled(tree):
         nonlocal candidate, since
-        if log_state(tree)["following"] or end_visible(tree):
+        state = log_state(tree)
+        if (state["following"] or end_visible(tree)
+                or not find(tree, "logs-visible-anchor" if position is anchor else "logs-top-row")):
+            candidate = since = None
             return False
-        current = position(tree)
-        import time
+        current = (logs.probe.interruptions, state["path"], state["pending"],
+                   state["refresh_error"], state["truncated"], find(tree, "logs-content")["text"],
+                   position(tree))
         ticks = time.monotonic()
         if candidate != current:
             candidate, since = current, ticks
-        # X11 emits one native event per notch. The first paused paint may
-        # precede the rest of the batch. Establish the baseline before changing
-        # files/releasing reads, across two poll intervals with repeated native observations.
-        return ticks >= since + 2
+            return False
+        return ticks - since >= 2
+
     return logs.wait(settled, "native wheel batch settled before log update")
 
 
@@ -335,7 +354,7 @@ def test_paused_read_errors_preserve_content_and_viewport(app_factory, isolated_
     original = find(tree, "logs-content")["text"]
     original_anchor = anchor(tree)
     backup = path.with_suffix(".saved")
-    probe = LogProbe(logs)
+    probe = logs.probe
     try:
         path.rename(backup)
         path.mkdir()
@@ -376,7 +395,11 @@ def test_paused_read_errors_preserve_content_and_viewport(app_factory, isolated_
     assert find(tree, "logs-content")["text"] == original
     assert_same_anchor(tree, original_anchor)
     probe.click("logs-follow")
-    ready(logs, resumed)
+    tree = ready(logs, resumed)
+    assert find(tree, "logs-content")["text"] == original + "\n" + resumed
+    assert log_path(app, tree) == path
+    assert log_state(tree)["following"] and not log_state(tree)["pending"]
+    assert not log_state(tree)["refresh_error"]
     logs.wait(end_visible, "recovered pending logs followed")
 
 
@@ -459,10 +482,9 @@ def test_closing_during_blocked_open_keeps_reopened_window_stable(app_factory, i
 
 @pytest.mark.p1
 def test_queued_manual_refresh_is_serial_and_inflight_result_obeys_pause(app_factory, isolated_git):
-    from contextlib import ExitStack
     from file_lease import hold_open
     app, logs, path, replacement, switch = redirected_logs(app_factory, isolated_git)
-    probe = LogProbe(logs)
+    probe = logs.probe
     baseline = probe.fresh_auto(error=False)
     first = "CAPTURED_" + uuid.uuid4().hex
     second = "QUEUED_" + uuid.uuid4().hex

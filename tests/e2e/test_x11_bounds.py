@@ -6,7 +6,6 @@ import pytest
 
 from accessibility import control
 from driver import wait_for
-from log_probe import LogProbe
 from test_logs import open_logs, ready, setup
 
 
@@ -33,7 +32,7 @@ def test_x11_bounds_follow_both_windows(app_factory, isolated_git):
     app.select(0, repo)
     logs = open_logs(app)
     ready(logs, "Application started")
-    probe = LogProbe(logs)
+    probe = logs.probe
     move_and_check(logs, "logs-refresh", (43, 56))
     baseline = probe.fresh_auto(error=False)
     probe.click()

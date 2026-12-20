@@ -203,7 +203,15 @@ Stash Pop 先应用，再显式检查未合并索引，最后才删除同一 sta
 | U1.6 日志双窗与滚动 | 进程和标题、UIA 展开与调用、AT-SPI 动作、独立日志文件、可见行和视口边界 | test_accessibility、test_logs、test_log_geometry |
 | 扫描取消及切仓后迟到的分支、工作树、stash 读取 | 阻塞临时 Git 配置、引用、文件或对象的真实打开，核对旧结果释放后的当前路径和内容 | test_workspace_dialog、test_structure_regressions |
 | 重复工作树操作的进度与终态 | 操作日志文件租约、任务详情折叠、通知变更、索引及 stash 身份 | test_task_status |
-| 关闭重开、排队刷新、暂停期间的迟到结果 | 独立目录链接、文件打开冲突、手动及自动读取时间、缓冲提示、可见行和位置 | test_logs、test_log_geometry |
+| 关闭重开、排队刷新、暂停期间的在途读取 | 独立目录链接、文件打开冲突、手动及自动读取时间、缓冲提示、可见行和位置 | test_logs、test_log_geometry |
 | 日志轮转与跨年 | 重命名、原地截断、双日期文件、首轮刷新、旧文件字节及下一次真实 Stage 写入 | test_log_rotation |
 
 文件冲突用例在 Windows 使用 oplock，在 Linux 使用本地文件系统的写租约。Rust 的 daily_path_switches_at_local_midnight_across_year_and_leap_day 回归使用固定偏移日期验证跨年和闰日文件名切换。Linux 跨年用例仅为被测程序及其子进程设置 libfaketime，从 UTC 2030 年末自然推进，保留单调时钟。测试进程、宿主时钟和其他任务不变。Linux 全套运行要求真实桌面会话或 Xvfb、可用的 AT-SPI 总线及支持租约的临时目录。
+
+### 系统焦点与首轮刷新
+
+`test_modal_access.py` 在确认框和阻塞框出现前保存工作区和搜索控件。弹框期间检查两端系统焦点，尝试旧控件展开、聚焦、Ctrl+K 和输入，再验证 Esc 回焦、筛选结果和 Git 引用。背景控件在弹框期间从可访问树隐藏，历史和布局断言在关闭后读取。工作区菜单首项接焦，方向键跳过禁用项，Enter 和 Space 释放后对照 Git Trace2 和远端跟踪引用核对单次 Fetch。
+
+空仓批操作、无内容复制、无修改保存 stash 和分离 HEAD 下的写操作要求 UIA IsEnabled 或 AT-SPI ENABLED 为假，同时没有 Invoke 或激活动作。Linux 使用锁定适配器及 AccessKit #788 的回移，见 `vendor/accesskit_atspi_common/PATCH.md`。
+
+轮转前等待一次已完成的自动读取。写入后只接受紧接着的刷新序号，遇到错误或漏读立即失败。反例先用同名目录触发真实读错，再恢复文件，故意延迟观察以确认后续成功无法替代首轮。旧窗测试阻塞的是打开文件，释放后核对新窗锚点及两轮刷新。Rust 生命周期测试另验关闭时取消读取和轮询、保留视图也没有完成回调。两者均不证明旧结果已投递到新窗。

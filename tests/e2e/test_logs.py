@@ -372,7 +372,7 @@ def redirected_logs(app_factory, isolated_git):
 
 
 @pytest.mark.p1
-def test_closed_window_snapshot_arrives_after_reopened_window_is_ready(app_factory, isolated_git):
+def test_closing_during_blocked_open_keeps_reopened_window_stable(app_factory, isolated_git):
     from file_lease import hold_open
     app, old_logs, path, replacement, switch = redirected_logs(app_factory, isolated_git)
     old_marker = "CLOSED_WINDOW_" + uuid.uuid4().hex
@@ -410,7 +410,7 @@ def test_closed_window_snapshot_arrives_after_reopened_window_is_ready(app_facto
     current_window = logs.window
     logs.window_geometry()
     assert logs.window == current_window
-    screenshot(logs, "reopened-window-after-old-result.png")
+    screenshot(logs, "reopened-window-after-release.png")
 
 
 @pytest.mark.p1

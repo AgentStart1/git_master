@@ -12,7 +12,6 @@ pub struct OperationTarget {
 pub struct BlockedAction {
     pub target: OperationTarget,
     pub fields: Vec<(String, String)>,
-    pub selected: usize,
     pub title: String,
     pub error: String,
     pub guidance: String,
@@ -42,7 +41,6 @@ impl GitMasterApp {
                 ("当前分支".into(), target.branch.clone()),
             ],
             target,
-            selected: 0,
             title: title.into(),
             error: crate::operation_log::redact(&error.into()),
             guidance: guidance.into(),
@@ -97,6 +95,7 @@ impl GitMasterApp {
     }
     pub(crate) fn render_blocked_action(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let state = self.blocked_action.as_ref()?;
+        let focus = self.blocked_focus.as_ref()?;
         let p = theme::palette();
         let label = match state.recovery {
             Recovery::Changes => "查看变更",
@@ -120,37 +119,18 @@ impl GitMasterApp {
                         .role(Role::AlertDialog)
                         .aria_label(state.title.clone())
                         .aria_description(state.error.clone())
-                        .track_focus(self.blocked_focus.as_ref()?)
-                        .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+                        .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                             match event.keystroke.key.as_str() {
-                                "escape" => {
-                                    this.blocked_action = None;
-                                }
+                                "escape" => this.blocked_action = None,
                                 "tab" | "left" | "right" => {
-                                    if let Some(s) = &mut this.blocked_action {
-                                        s.selected = 1 - s.selected;
+                                    if let Some(buttons) = &this.blocked_focus {
+                                        window.focus(
+                                            &buttons[usize::from(buttons[0].is_focused(window))],
+                                            cx,
+                                        );
                                     }
                                 }
-                                "enter" | "space" => {}
-                                _ => return,
-                            }
-                            cx.stop_propagation();
-                            cx.notify();
-                        }))
-                        .on_key_up(cx.listener(|this, event: &KeyUpEvent, _, cx| {
-                            match event.keystroke.key.as_str() {
-                                "enter" | "space" => {
-                                    if this
-                                        .blocked_action
-                                        .as_ref()
-                                        .is_some_and(|s| s.selected == 1)
-                                    {
-                                        this.recover_blocked(cx);
-                                    } else {
-                                        this.blocked_action = None;
-                                    }
-                                }
-                                _ => return,
+                                _ => {}
                             }
                             cx.stop_propagation();
                             cx.notify();
@@ -234,19 +214,12 @@ impl GitMasterApp {
                                         .role(Role::Button)
                                         .aria_label("关闭")
                                         .accessibility_id("blocked-close")
-                                        .aria_description(if state.selected == 0 {
-                                            "当前键盘操作"
-                                        } else {
-                                            ""
-                                        })
+                                        .track_focus(&focus[0])
                                         .flex_1()
                                         .p(px(10.0))
                                         .border_1()
-                                        .border_color(rgb(if state.selected == 0 {
-                                            p.accent
-                                        } else {
-                                            p.border
-                                        }))
+                                        .border_color(rgb(p.border))
+                                        .focus(|s| s.border_color(rgb(p.accent)))
                                         .rounded(px(4.0))
                                         .text_center()
                                         .cursor_pointer()
@@ -263,19 +236,12 @@ impl GitMasterApp {
                                         .role(Role::Button)
                                         .aria_label(label)
                                         .accessibility_id("blocked-recover")
-                                        .aria_description(if state.selected == 1 {
-                                            "当前键盘操作"
-                                        } else {
-                                            ""
-                                        })
+                                        .track_focus(&focus[1])
                                         .flex_1()
                                         .p(px(10.0))
                                         .border_2()
-                                        .border_color(rgb(if state.selected == 1 {
-                                            p.text_primary
-                                        } else {
-                                            p.accent
-                                        }))
+                                        .border_color(rgb(p.border))
+                                        .focus(|s| s.border_color(rgb(p.text_primary)))
                                         .bg(rgb(p.accent_fill))
                                         .text_color(rgb(0xffffff))
                                         .rounded(px(4.0))

@@ -53,7 +53,9 @@ pub struct ContextMenu {
 pub struct GitMasterApp {
     pub(crate) canvas_route_cache: std::cell::RefCell<crate::ui::canvas_routes::RouteCache>,
     pub popup_focus: HashMap<crate::ui::popup::PopupKind, FocusHandle>,
-    pub blocked_focus: Option<FocusHandle>,
+    pub blocked_focus: Option<[FocusHandle; 2]>,
+    pub blocked_origin: Option<FocusHandle>,
+    pub workspace_items: Vec<FocusHandle>,
     pub initialization: HashMap<PathBuf, crate::ui::state_views::Initialization>,
     pub blocked_action: Option<crate::ui::blocked_action::BlockedAction>,
     pub conflict_collapsed: BTreeSet<String>,
@@ -138,6 +140,8 @@ impl GitMasterApp {
             canvas_route_cache: Default::default(),
             popup_focus: HashMap::new(),
             blocked_focus: None,
+            blocked_origin: None,
+            workspace_items: Vec::new(),
             initialization: HashMap::new(),
             blocked_action: None,
             conflict_collapsed: BTreeSet::new(),
@@ -559,11 +563,20 @@ impl Render for GitMasterApp {
         }
         self.narrow_window = f32::from(window.viewport_size().width) < 1250.0;
         self.ensure_search_inputs(cx);
+        use crate::ui::semantics::background;
+        let modal = self.blocked_action.is_some() || window.has_active_prompt();
         if self.blocked_action.is_some() && self.blocked_focus.is_none() {
-            let focus = cx.focus_handle();
-            window.focus(&focus, cx);
-            self.blocked_focus = Some(focus);
+            self.blocked_origin = window.focused(cx);
+            let buttons = [cx.focus_handle(), cx.focus_handle()];
+            window.focus(&buttons[0], cx);
+            self.blocked_focus = Some(buttons);
+        } else if self.blocked_action.is_none() && self.blocked_focus.take().is_some() {
+            if let Some(origin) = self.blocked_origin.take() {
+                window.focus(&origin, cx);
+            }
         }
+        self.workspace_items
+            .resize_with(4 + self.recent_workspaces.len(), || cx.focus_handle());
         let top_bar = self.render_top_bar(window, cx);
         let repo_list = self.render_repo_list(window, cx);
         let detail_panel = self.render_detail_panel(window, cx);
@@ -592,8 +605,21 @@ impl Render for GitMasterApp {
             .id("workspace")
             .role(Role::Group)
             .aria_label("Git Master")
+            // Keep the active repository distinguishable from the failed operation's
+            // target even while the underlying navigation controls are hidden.
+            .aria_description(if modal {
+                self.selected_path()
+                    .map(|path| path.display().to_string())
+                    .unwrap_or_default()
+            } else {
+                String::new()
+            })
             .accessibility_id("workspace")
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                if this.blocked_action.is_some() || window.has_active_prompt() {
+                    cx.stop_propagation();
+                    return;
+                }
                 if event.keystroke.key == "escape" && this.dismiss_open_popup(window, cx) {
                     cx.stop_propagation();
                     cx.notify();
@@ -626,10 +652,10 @@ impl Render for GitMasterApp {
                 "sans-serif"
             })
             .text_size(px(16.0))
-            .child(top_bar.into_any_element())
-            .child(main_content)
-            .children(self.render_task_status(cx))
-            .children(context_menu.map(|m| m.into_any_element()))
+            .child(background("inert-bar", top_bar, modal))
+            .child(background("inert-main", main_content, modal))
+            .children(self.render_task_status(modal, cx))
+            .children(context_menu.map(|m| background("inert-menu", m.into_any_element(), modal)))
             .children(self.render_blocked_action(cx));
         let root = crate::ui::focus_visibility::track_input(root);
 

@@ -192,15 +192,6 @@ impl GitMasterApp {
 
         let can_fetch = !self.busy && !self.scanning && !self.repos.is_empty();
         let fetch_btn = div()
-            .id("fetch-all-btn")
-            .accessibility_id("fetch-all-btn")
-            .role(Role::Button)
-            .aria_label("全部 Fetch")
-            .aria_description(if can_fetch {
-                ""
-            } else {
-                "扫描中、任务忙或仓库为空"
-            })
             .flex_shrink_0()
             .px(px(12.0))
             .py(px(7.0))
@@ -220,30 +211,33 @@ impl GitMasterApp {
             .items_center()
             .gap(px(10.0))
             .child(icon("refresh", 18.0))
-            .child("全部 Fetch")
-            .when(can_fetch, |button| {
-                button
-                    .focusable()
-                    .tab_stop(true)
-                    .keyboard_focus(|s| s.border_1().border_color(rgb(theme::palette().accent)))
-                    .active(|s| s.bg(rgb(theme::palette().bg_overlay)))
-                    .cursor_pointer()
-            })
-            .on_click(cx.listener(|this, _, window, cx| {
-                this.close_popup(super::popup::PopupKind::Workspace, window, cx);
-                this.run_batch(crate::batch_ops::BatchAction::Fetch, cx)
-            }));
+            .child("全部 Fetch");
+        let fetch_btn = if !can_fetch {
+            super::semantics::disabled(
+                "fetch-all-btn",
+                "全部 Fetch",
+                "扫描中、任务忙或仓库为空",
+                fetch_btn,
+            )
+        } else {
+            fetch_btn
+                .id("fetch-all-btn")
+                .accessibility_id("fetch-all-btn")
+                .role(Role::Button)
+                .aria_label("全部 Fetch")
+                .track_focus(&self.workspace_items[1])
+                .tab_stop(true)
+                .keyboard_focus(|s| s.border_1().border_color(rgb(theme::palette().accent)))
+                .active(|s| s.bg(rgb(theme::palette().bg_overlay)))
+                .cursor_pointer()
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.close_popup(super::popup::PopupKind::Workspace, window, cx);
+                    this.run_batch(crate::batch_ops::BatchAction::Fetch, cx)
+                }))
+                .into_any_element()
+        };
 
         let main_btn = div()
-            .id("switch-all-main-btn")
-            .accessibility_id("switch-all-main-btn")
-            .role(Role::Button)
-            .aria_label("全部切换至默认分支")
-            .aria_description(if can_fetch {
-                ""
-            } else {
-                "扫描中、任务忙或仓库为空"
-            })
             .flex_shrink_0()
             .px(px(12.0))
             .py(px(7.0))
@@ -263,19 +257,31 @@ impl GitMasterApp {
             .items_center()
             .gap(px(10.0))
             .child(icon("git-branch", 18.0))
-            .child("全部切换至默认分支")
-            .when(can_fetch, |button| {
-                button
-                    .focusable()
-                    .tab_stop(true)
-                    .keyboard_focus(|s| s.border_1().border_color(rgb(theme::palette().accent)))
-                    .active(|s| s.bg(rgb(theme::palette().bg_overlay)))
-                    .cursor_pointer()
-            })
-            .on_click(cx.listener(|this, _, window, cx| {
-                this.close_popup(super::popup::PopupKind::Workspace, window, cx);
-                this.confirm_batch_switch(window, cx);
-            }));
+            .child("全部切换至默认分支");
+        let main_btn = if !can_fetch {
+            super::semantics::disabled(
+                "switch-all-main-btn",
+                "全部切换至默认分支",
+                "扫描中、任务忙或仓库为空",
+                main_btn,
+            )
+        } else {
+            main_btn
+                .id("switch-all-main-btn")
+                .accessibility_id("switch-all-main-btn")
+                .role(Role::Button)
+                .aria_label("全部切换至默认分支")
+                .track_focus(&self.workspace_items[2])
+                .tab_stop(true)
+                .keyboard_focus(|s| s.border_1().border_color(rgb(theme::palette().accent)))
+                .active(|s| s.bg(rgb(theme::palette().bg_overlay)))
+                .cursor_pointer()
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.close_popup(super::popup::PopupKind::Workspace, window, cx);
+                    this.confirm_batch_switch(window, cx);
+                }))
+                .into_any_element()
+        };
 
         let btn = div()
             .id("change-dir-btn")
@@ -288,7 +294,7 @@ impl GitMasterApp {
             .bg(rgb(theme::palette().bg_elevated))
             .text_color(rgb(theme::palette().text_primary))
             .rounded(px(3.0))
-            .focusable()
+            .track_focus(&self.workspace_items[0])
             .tab_stop(true)
             .keyboard_focus(|s| s.border_1().border_color(rgb(theme::palette().accent)))
             .active(|s| s.bg(rgb(theme::palette().bg_overlay)))
@@ -328,6 +334,30 @@ impl GitMasterApp {
             .accessibility_id("workspace-menu-popup")
             .role(Role::Menu)
             .aria_label("工作区")
+            .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
+                let backwards = match event.keystroke.key.as_str() {
+                    "up" => true,
+                    "down" => false,
+                    "tab" => event.keystroke.modifiers.shift,
+                    _ => return,
+                };
+                let items = &this.workspace_items;
+                let current = items.iter().position(|f| f.is_focused(window)).unwrap_or(0);
+                for offset in 1..=items.len() {
+                    let i = (current
+                        + if backwards {
+                            items.len() - offset
+                        } else {
+                            offset
+                        })
+                        % items.len();
+                    if can_fetch || !matches!(i, 1 | 2) {
+                        window.focus(&items[i], cx);
+                        break;
+                    }
+                }
+                cx.stop_propagation();
+            }))
             .occlude()
             .on_click(|_, _, cx| cx.stop_propagation())
             .absolute()
@@ -353,7 +383,7 @@ impl GitMasterApp {
                     .role(Role::MenuItem)
                     .aria_label("操作日志")
                     .p(px(12.0))
-                    .focusable()
+                    .track_focus(&self.workspace_items[3])
                     .tab_stop(true)
                     .keyboard_focus(|s| s.border_1().border_color(rgb(theme::palette().accent)))
                     .active(|s| s.bg(rgb(theme::palette().bg_overlay)))
@@ -395,7 +425,7 @@ impl GitMasterApp {
                         .overflow_hidden()
                         .whitespace_nowrap()
                         .text_ellipsis()
-                        .focusable()
+                        .track_focus(&self.workspace_items[4 + index])
                         .tab_stop(true)
                         .keyboard_focus(|s| s.border_1().border_color(rgb(theme::palette().accent)))
                         .active(|s| s.bg(rgb(theme::palette().bg_overlay)))
@@ -479,6 +509,7 @@ impl GitMasterApp {
                                     |this, open, window, cx| {
                                         if open {
                                             this.workspace_menu_open = true;
+                                            window.focus(&this.workspace_items[0], cx);
                                         } else {
                                             this.close_popup(
                                                 super::popup::PopupKind::Workspace,
@@ -583,7 +614,11 @@ impl GitMasterApp {
         )
     }
 
-    pub(crate) fn render_task_status(&self, cx: &mut Context<'_, Self>) -> Option<AnyElement> {
+    pub(crate) fn render_task_status(
+        &self,
+        modal: bool,
+        cx: &mut Context<'_, Self>,
+    ) -> Option<AnyElement> {
         let appending = self.history_host.is_loading();
         let running =
             self.busy || self.scanning || self.loading_detail || self.worktree_loading || appending;
@@ -752,7 +787,11 @@ impl GitMasterApp {
                     .child(chrono::Local::now().format("%Y-%m-%d").to_string()),
             );
         if self.status_expanded && self.batch_result.is_some() {
-            strip = strip.child(self.render_batch_results(cx));
+            strip = strip.child(super::semantics::background(
+                "inert-batch",
+                self.render_batch_results(cx),
+                modal,
+            ));
         }
         if self.status_expanded
             && self.batch_result.is_none()
@@ -844,7 +883,11 @@ impl GitMasterApp {
                     .into_any_element(),
             );
         }
-        strip = strip.child(footer.into_any_element());
+        strip = strip.child(super::semantics::background(
+            "inert-footer",
+            footer.into_any_element(),
+            modal,
+        ));
         Some(strip.into_any_element())
     }
 }

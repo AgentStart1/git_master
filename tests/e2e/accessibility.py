@@ -1,5 +1,6 @@
 """Live desktop accessibility clients. Resolve from the process on every observation."""
 from dataclasses import dataclass
+import re
 import sys
 
 
@@ -11,6 +12,19 @@ class Control:
     focused: bool
     native: object
     parent: object = None
+
+    @property
+    def enabled(self):
+        if sys.platform == "win32":
+            return bool(self.native.element_info.element.CurrentIsEnabled)
+        import pyatspi
+        return self.native.getState().contains(pyatspi.STATE_ENABLED)
+
+    @property
+    def can_activate(self):
+        if sys.platform == "win32":
+            return bool(self.native.element_info.element.GetCurrentPropertyValue(30031))
+        return "Action" in self.native.get_interfaces() and self.native.queryAction().nActions > 0
 
     def focus(self):
         if sys.platform == "win32":
@@ -76,9 +90,34 @@ def controls(pid, title):
             raise OSError("AT-SPI element changed while reading") from error
 
 
+def control(app, key):
+    from driver import wait_for
+
+    def lookup():
+        for item in controls(app.proc.pid, app.window_title):
+            value = (item.native.element_info.automation_id if sys.platform == "win32"
+                     else item.native.get_accessible_id())
+            if value == key:
+                return item
+    return wait_for(lookup, description=key)
+
+
 def snapshot(pid, title):
     """Read one window without activating it or reusing a previous frame."""
-    import re
+    if sys.platform == "win32":
+        from comtypes import COMError
+        try:
+            return _snapshot(pid, title)
+        except COMError as error:
+            # A virtualized row can disappear after enumeration but before
+            # reading its properties. Discard the whole frame, never merge it.
+            if error.hresult != -2147220991:  # UIA_E_ELEMENTNOTAVAILABLE
+                raise
+            raise OSError("UIA element removed during snapshot") from error
+    return _snapshot(pid, title)
+
+
+def _snapshot(pid, title):
     is_main = title == "Git Master"
     state = {"path": None} if is_main else {}
     root = {"id": "root" if is_main else "logs-root", "children": [], "state": state}
@@ -105,14 +144,14 @@ def snapshot(pid, title):
                 "interactive": control.role.lower() in {"button", "push button", "toggle button", "tabitem", "page tab", "menuitem", "menu item", "listitem", "list item", "edit", "entry", "text"},
                 "description": description, "focused": control.focused, "selected": selected,
                 "bounds": dict(x=x, y=y, width=width, height=height) if min(width, height) > 0 else None}
-        if description == "当前不可用":
+        if node["interactive"] and not control.enabled:
             node["interactive"] = False
         if key == "logs-content":
             if sys.platform == "win32":
                 node["text"] = info.element.GetCurrentPropertyValue(30045) or ""
             else:
                 node["text"] = description
-        if key == "main-content" and description:
+        if key in ("workspace", "main-content") and description:
             state["path"] = description
         if key == "commit-details":
             node["text"] = description

@@ -18,6 +18,7 @@ pub mod diff_view;
 
 mod log_geometry;
 pub mod log_viewer;
+pub(crate) mod semantics;
 
 mod history_loading;
 

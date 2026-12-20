@@ -302,10 +302,6 @@ impl GitMasterApp {
         };
         let button = div()
             .id(ElementId::Name(id.clone().into()))
-            .role(Role::Button)
-            .aria_label(label.to_owned())
-            .aria_description(if disabled { "当前不可用" } else { "" })
-            .accessibility_id(id.clone())
             .px(px(if heading { 0.0 } else { 11.0 }))
             .py(px(if heading { 0.0 } else { 6.0 }))
             .rounded(px(3.0))
@@ -327,57 +323,62 @@ impl GitMasterApp {
                     .border_color(rgba(0x00000000))
                     .font_weight(FontWeight::MEDIUM)
             })
-            .child(label.to_owned())
-            .when(disabled, |s| {
-                s.tooltip(super::tooltip::text(if nothing_to_save {
-                    "当前没有可保存的修改"
-                } else {
-                    "当前操作尚未完成，请稍候"
-                }))
-            })
-            .when(!disabled, |button| {
+            .child(label.to_owned());
+        if disabled {
+            let reason = if nothing_to_save {
+                "当前没有可保存的修改"
+            } else {
+                "当前操作尚未完成，请稍候"
+            };
+            return super::semantics::disabled(
+                id,
+                label.to_owned(),
+                reason,
+                button.tooltip(super::tooltip::text(reason)),
+            );
+        }
+        let button = button
+            .role(Role::Button)
+            .aria_label(label.to_owned())
+            .accessibility_id(id)
+            .focusable()
+            .tab_stop(true)
+            .cursor_pointer()
+            .when(primary, |button| super::button_style::primary(button, true))
+            .when(!primary, |button| {
                 button
-                    .focusable()
-                    .tab_stop(true)
-                    .cursor_pointer()
-                    .when(primary, |button| super::button_style::primary(button, true))
-                    .when(!primary, |button| {
-                        button
-                            .keyboard_focus(|s| {
-                                s.border_1().border_color(rgb(theme::palette().accent))
-                            })
-                            .active(|s| s.bg(rgb(theme::palette().bg_overlay)))
-                            .hover(|s| {
-                                s.bg(rgb(if heading {
-                                    theme::palette().bg_elevated
-                                } else {
-                                    theme::palette().bg_overlay
-                                }))
-                            })
-                    })
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        if let Action::Drop(oid) = action {
-                            this.confirm_drop_stash(oid, window, cx);
-                        } else if let Action::Stage(path) = &action {
-                            if this
-                                .worktree
-                                .as_ref()
-                                .and_then(|(_, r)| r.as_ref().ok())
-                                .is_some_and(|snapshot| {
-                                    snapshot.changes.iter().any(|entry| {
-                                        entry.path == *path && entry.status.contains("Conflicted")
-                                    })
-                                })
-                            {
-                                this.confirm_stage_conflict(path.clone(), window, cx);
-                            } else {
-                                this.run_worktree(action.clone(), cx);
-                            }
+                    .keyboard_focus(|s| s.border_1().border_color(rgb(theme::palette().accent)))
+                    .active(|s| s.bg(rgb(theme::palette().bg_overlay)))
+                    .hover(|s| {
+                        s.bg(rgb(if heading {
+                            theme::palette().bg_elevated
                         } else {
-                            this.run_worktree(action.clone(), cx);
-                        }
-                    }))
-            });
+                            theme::palette().bg_overlay
+                        }))
+                    })
+            })
+            .on_click(cx.listener(move |this, _, window, cx| {
+                if let Action::Drop(oid) = action {
+                    this.confirm_drop_stash(oid, window, cx);
+                } else if let Action::Stage(path) = &action {
+                    if this
+                        .worktree
+                        .as_ref()
+                        .and_then(|(_, r)| r.as_ref().ok())
+                        .is_some_and(|snapshot| {
+                            snapshot.changes.iter().any(|entry| {
+                                entry.path == *path && entry.status.contains("Conflicted")
+                            })
+                        })
+                    {
+                        this.confirm_stage_conflict(path.clone(), window, cx);
+                    } else {
+                        this.run_worktree(action.clone(), cx);
+                    }
+                } else {
+                    this.run_worktree(action.clone(), cx);
+                }
+            }));
         button.into_any_element()
     }
 }

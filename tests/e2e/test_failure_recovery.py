@@ -51,8 +51,9 @@ def test_failed_checkout_restores_filter_then_retry_succeeds(app_factory, isolat
     assert "failed" in status(app.tree()).lower()
     assert git(repo, "branch", "--show-current").strip() == "main"
     assert (repo / "tracked.txt").read_text() == "unsaved main work\n"
-    assert "Unmerged feature history" not in text(find(app.tree(), "log-list")), "failed checkout must not add a visible branch"
     app.click("blocked-close")
+    app.wait(lambda t: find(t, "log-list"), "history accessible after dismissal")
+    assert "Unmerged feature history" not in text(find(app.tree(), "log-list")), "failed checkout must not add a visible branch"
     git(repo, "stash", "push", "-m", "Preserve local edit before retry")
     app.click("log-checkout-feature")
     assert status(app.tree()) == "Branch operation complete"

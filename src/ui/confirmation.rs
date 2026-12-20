@@ -20,8 +20,7 @@ pub fn details(
 
 struct Confirmation {
     description: Description,
-    focus: FocusHandle,
-    selected: usize,
+    focus: Vec<FocusHandle>,
     critical: bool,
 }
 
@@ -41,8 +40,7 @@ pub fn build(
     };
     let view = cx.new(|cx| Confirmation {
         description,
-        focus: cx.focus_handle(),
-        selected: 0,
+        focus: answers.iter().map(|_| cx.focus_handle()).collect(),
         critical: matches!(level, PromptLevel::Critical),
     });
     handle.with_view(view, window, cx)
@@ -50,7 +48,7 @@ pub fn build(
 impl EventEmitter<PromptResponse> for Confirmation {}
 impl Focusable for Confirmation {
     fn focus_handle(&self, _: &App) -> FocusHandle {
-        self.focus.clone()
+        self.focus[0].clone()
     }
 }
 impl Confirmation {
@@ -233,18 +231,14 @@ impl Render for Confirmation {
                     .accessibility_id(id.clone())
                     .role(Role::Button)
                     .aria_label(label.clone())
-                    .aria_description(if self.selected == index {
-                        "当前键盘操作"
-                    } else {
-                        ""
-                    })
+                    .track_focus(&self.focus[index])
                     .flex_1()
                     .min_h(px(40.0))
                     .px(px(14.0))
                     .py(px(9.0))
                     .rounded(px(4.0))
                     .border_1()
-                    .border_color(rgb(if self.selected == index {
+                    .border_color(rgb(if self.focus[index].is_focused(window) {
                         p.accent
                     } else {
                         p.border
@@ -288,7 +282,6 @@ impl Render for Confirmation {
             .child(
                 div()
                     .id("confirmation")
-                    .track_focus(&self.focus)
                     .role(Role::AlertDialog)
                     .accessibility_id("confirmation")
                     .aria_label(self.description.message.clone())
@@ -305,26 +298,27 @@ impl Render for Confirmation {
                     .flex()
                     .flex_col()
                     .gap(px(24.0))
-                    .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+                    .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                         match event.keystroke.key.as_str() {
                             "escape" => this.answer(0, cx),
                             "tab" | "left" | "right" => {
-                                this.selected =
-                                    (this.selected + 1) % this.description.answers.len().max(1);
+                                let current = this
+                                    .focus
+                                    .iter()
+                                    .position(|f| f.is_focused(window))
+                                    .unwrap_or(0);
+                                let n = this.focus.len();
+                                let backwards = event.keystroke.key == "left"
+                                    || event.keystroke.modifiers.shift;
+                                window.focus(
+                                    &this.focus[(current + if backwards { n - 1 } else { 1 }) % n],
+                                    cx,
+                                );
                                 cx.notify();
                             }
-                            // Keep the modal mounted until key-up, so restoring focus
-                            // cannot activate the button that opened it with that key-up.
-                            "enter" | "space" => {}
                             _ => return,
                         }
                         cx.stop_propagation();
-                    }))
-                    .on_key_up(cx.listener(|this, event: &KeyUpEvent, _, cx| {
-                        if matches!(event.keystroke.key.as_str(), "enter" | "space") {
-                            cx.stop_propagation();
-                            this.answer(this.selected, cx);
-                        }
                     }))
                     .child(
                         div()

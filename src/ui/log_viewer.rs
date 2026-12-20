@@ -100,7 +100,7 @@ impl LogsWindow {
                     }
                     this.reading = false;
                     this.last_refresh = Some(format!(
-                        "{} {}",
+                        "{} {} · 第 {revision} 次",
                         if manual {
                             "手动刷新"
                         } else {
@@ -241,35 +241,39 @@ impl LogsWindow {
             ("logs-refresh", "刷新", true),
             ("logs-copy", "复制当前显示", copy),
         ] {
+            let button = div()
+                .flex_shrink_0()
+                .px(px(12.0))
+                .py(px(7.0))
+                .rounded(px(3.0))
+                .bg(rgb(theme::palette().bg_overlay))
+                .text_sm()
+                .text_color(rgb(if enabled {
+                    theme::palette().text_primary
+                } else {
+                    theme::palette().text_muted
+                }))
+                .cursor(if enabled {
+                    CursorStyle::PointingHand
+                } else {
+                    CursorStyle::Arrow
+                })
+                .child(label);
+            if !enabled {
+                toolbar =
+                    toolbar.child(super::semantics::disabled(id, label, "当前不可用", button));
+                continue;
+            }
             toolbar = toolbar.child(
-                div()
+                button
                     .id(id)
                     .accessibility_id(id)
                     .role(Role::Button)
                     .aria_label(label)
                     .focusable()
-                    .tab_stop(enabled)
+                    .tab_stop(true)
                     .focus(|s| s.border_1().border_color(rgb(theme::palette().accent)))
-                    .aria_description(if enabled { "" } else { "当前不可用" })
-                    .flex_shrink_0()
-                    .px(px(12.0))
-                    .py(px(7.0))
-                    .rounded(px(3.0))
-                    .bg(rgb(theme::palette().bg_overlay))
-                    .text_sm()
-                    .text_color(rgb(if enabled {
-                        theme::palette().text_primary
-                    } else {
-                        theme::palette().text_muted
-                    }))
-                    .cursor(if enabled {
-                        CursorStyle::PointingHand
-                    } else {
-                        CursorStyle::Arrow
-                    })
-                    .child(label)
                     .on_click(cx.listener(move |this, _, window, cx| match id {
-                        _ if !enabled => {}
                         "logs-follow" => {
                             this.input_revision += 1;
                             this.pending_end_check = None;

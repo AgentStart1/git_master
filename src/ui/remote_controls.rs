@@ -23,8 +23,9 @@ impl GitMasterApp {
                         ]
                         .into_iter()
                         .map(|(symbol, label)| {
-                            div()
-                                .id(ElementId::Name(format!("no-remote-{label}").into()))
+                            let id = format!("no-remote-{label}");
+                            let button = div()
+                                .id(ElementId::Name(id.clone().into()))
                                 .opacity(0.45)
                                 .px(px(14.0))
                                 .py(px(6.0))
@@ -35,7 +36,8 @@ impl GitMasterApp {
                                 .flex()
                                 .gap(px(8.0))
                                 .child(icon(symbol, 20.0))
-                                .child(label)
+                                .child(label);
+                            super::semantics::disabled(id, label, "尚未配置远端", button)
                         }),
                     )
                     .into_any_element(),
@@ -62,7 +64,7 @@ impl GitMasterApp {
                     let reset_id = format!("log-remote-{}-reset", remote.name);
                     let fetch_disabled = self.busy;
                     let fetch = div()
-                        .id(ElementId::Name(fetch_id.clone().into())).accessibility_id(fetch_id.clone()).role(Role::Button).aria_label(format!("Fetch {}",remote.name)).aria_description(if fetch_disabled {"当前不可用"}else{""})
+                        .id(ElementId::Name(fetch_id.clone().into()))
                         .px(px(20.0))
                         .py(px(6.0))
                         .rounded(px(3.0))
@@ -71,18 +73,12 @@ impl GitMasterApp {
                         .bg(rgb(theme::palette().bg_elevated))
                         .text_size(px(17.0))
                         .text_color(rgb(theme::palette().text_primary))
-                        .focusable()
-                        .tab_stop(true)
-                        .keyboard_focus(|s| s.border_1().border_color(rgb(theme::palette().accent)))
-                        .active(|s| s.bg(rgb(theme::palette().bg_overlay)))
-                        .cursor_pointer()
                         .flex()
                         .items_center()
                         .gap(px(10.0))
                         .child(icon("refresh", 20.0))
                         .child("Fetch")
                         .opacity(if fetch_disabled { 0.45 } else { 1.0 })
-                        .tab_stop(!fetch_disabled)
                         .cursor(if fetch_disabled {
                             CursorStyle::Arrow
                         } else {
@@ -90,8 +86,9 @@ impl GitMasterApp {
                         })
                         .when(fetch_disabled, |s| {
                             s.tooltip(super::tooltip::text("当前操作尚未完成"))
-                        })
-                        .on_click(cx.listener(move |this, _, _, cx| {
+                        });
+                    let fetch = remote_button(fetch, fetch_id, format!("Fetch {}", remote.name),
+                        fetch_disabled.then_some("当前操作尚未完成"), cx.listener(move |this, _, _, cx| {
                             this.do_fetch_selected_remote(remote_name.clone(), cx);
                         }));
                     let remote_name = remote.name.clone();
@@ -106,7 +103,7 @@ impl GitMasterApp {
                         "存在进行中的 Git 操作，请先处理并刷新"
                     };
                     let pull = div()
-                        .id(ElementId::Name(pull_id.clone().into())).accessibility_id(pull_id.clone()).role(Role::Button).aria_label(format!("Pull {}",remote.name)).aria_description(if write_disabled {"当前不可用"}else{""})
+                        .id(ElementId::Name(pull_id.clone().into()))
                         .opacity(if write_disabled { 0.45 } else { 1.0 })
                         .when(write_disabled, |s| s.tooltip(super::tooltip::text(reason)))
                         .px(px(20.0))
@@ -116,26 +113,18 @@ impl GitMasterApp {
                         .border_color(rgb(theme::palette().border))
                         .bg(rgb(theme::palette().bg_overlay))
                         .text_size(px(17.0))
-                        .focusable()
-                        .tab_stop(true)
-                        .keyboard_focus(|s| s.border_1().border_color(rgb(theme::palette().accent)))
-                        .active(|s| s.bg(rgb(theme::palette().bg_overlay)))
-                        .cursor_pointer()
                         .flex()
                         .items_center()
                         .gap(px(10.0))
                         .child(icon("download", 20.0))
                         .child("Pull")
-                        .tab_stop(!write_disabled)
                         .cursor(if write_disabled {
                             CursorStyle::Arrow
                         } else {
                             CursorStyle::PointingHand
-                        })
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            if write_disabled {
-                                return;
-                            }
+                        });
+                    let pull = remote_button(pull, pull_id, format!("Pull {}", remote.name),
+                        write_disabled.then_some(reason), cx.listener(move |this, _, _, cx| {
                             this.run_log_action(
                                 super::log_actions::LogAction::Pull {
                                     remote: remote_name.clone(),
@@ -145,7 +134,7 @@ impl GitMasterApp {
                         }));
                     let remote_name = remote.name.clone();
                     let push = div()
-                        .id(ElementId::Name(push_id.clone().into())).accessibility_id(push_id.clone()).role(Role::Button).aria_label(format!("Push {}",remote.name)).aria_description(if write_disabled {"当前不可用"}else{""})
+                        .id(ElementId::Name(push_id.clone().into()))
                         .opacity(if write_disabled { 0.45 } else { 1.0 })
                         .when(write_disabled, |s| s.tooltip(super::tooltip::text(reason)))
                         .px(px(20.0))
@@ -155,26 +144,18 @@ impl GitMasterApp {
                         .border_color(rgb(theme::palette().border))
                         .bg(rgb(theme::palette().bg_overlay))
                         .text_size(px(17.0))
-                        .focusable()
-                        .tab_stop(true)
-                        .keyboard_focus(|s| s.border_1().border_color(rgb(theme::palette().accent)))
-                        .active(|s| s.bg(rgb(theme::palette().bg_overlay)))
-                        .cursor_pointer()
                         .flex()
                         .items_center()
                         .gap(px(10.0))
                         .child(icon("upload", 20.0))
                         .child("Push")
-                        .tab_stop(!write_disabled)
                         .cursor(if write_disabled {
                             CursorStyle::Arrow
                         } else {
                             CursorStyle::PointingHand
-                        })
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            if write_disabled {
-                                return;
-                            }
+                        });
+                    let push = remote_button(push, push_id, format!("Push {}", remote.name),
+                        write_disabled.then_some(reason), cx.listener(move |this, _, _, cx| {
                             this.run_log_action(
                                 super::log_actions::LogAction::Push {
                                     remote: remote_name.clone(),
@@ -184,7 +165,7 @@ impl GitMasterApp {
                         }));
                     let remote_name = remote.name.clone();
                     let reset = div()
-                        .id(ElementId::Name(reset_id.clone().into())).accessibility_id(reset_id.clone()).role(Role::Button).aria_label(format!("Reset {}",remote.name)).aria_description(if write_disabled {"当前不可用"}else{""})
+                        .id(ElementId::Name(reset_id.clone().into()))
                         .opacity(if write_disabled { 0.45 } else { 1.0 })
                         .px(px(20.0))
                         .py(px(6.0))
@@ -194,11 +175,6 @@ impl GitMasterApp {
                         .bg(rgb(theme::palette().bg_elevated))
                         .text_size(px(17.0))
                         .text_color(rgb(theme::palette().red))
-                        .focusable()
-                        .tab_stop(true)
-                        .keyboard_focus(|s| s.border_1().border_color(rgb(theme::palette().accent)))
-                        .active(|s| s.bg(rgb(theme::palette().bg_overlay)))
-                        .cursor_pointer()
                         .flex()
                         .items_center()
                         .gap(px(10.0))
@@ -217,11 +193,9 @@ impl GitMasterApp {
                                 .whitespace_nowrap()
                                 .text_ellipsis()
                                 .child(format!("重置到 {}/{}", remote.name, detail.current_branch)),
-                        )
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            if write_disabled {
-                                return;
-                            }
+                        );
+                    let reset = remote_button(reset, reset_id, format!("Reset {}", remote.name),
+                        write_disabled.then_some(reason), cx.listener(move |this, _, window, cx| {
                             this.close_popup(super::popup::PopupKind::Remote, window, cx);
                             this.confirm_reset_selected_to_remote(remote_name.clone(), window, cx);
                         }));
@@ -481,4 +455,27 @@ impl GitMasterApp {
 
         remote_controls
     }
+}
+
+fn remote_button(
+    button: Stateful<Div>,
+    id: String,
+    label: String,
+    disabled: Option<&'static str>,
+    action: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> AnyElement {
+    if let Some(reason) = disabled {
+        return super::semantics::disabled(id, label, reason, button);
+    }
+    button
+        .accessibility_id(id)
+        .role(Role::Button)
+        .aria_label(label)
+        .focusable()
+        .tab_stop(true)
+        .keyboard_focus(|s| s.border_1().border_color(rgb(theme::palette().accent)))
+        .active(|s| s.bg(rgb(theme::palette().bg_overlay)))
+        .cursor_pointer()
+        .on_click(action)
+        .into_any_element()
 }

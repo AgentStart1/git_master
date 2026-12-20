@@ -115,7 +115,11 @@ impl Disclosure for Stateful<Div> {
             let app = cx.weak_entity();
             let apply = set.clone();
             self = self.on_a11y_action(action, move |_, window, cx| {
-                let _ = app.update(cx, |this, cx| apply(this, desired, window, cx));
+                let _ = app.update(cx, |this, cx| {
+                    if !window.has_active_prompt() && this.blocked_action.is_none() {
+                        apply(this, desired, window, cx);
+                    }
+                });
             });
         }
         self.aria_expanded(expanded)

@@ -3,7 +3,8 @@ from pathlib import Path
 import sys
 import uuid
 import pytest
-from driver import find, git, wait_for
+from accessibility import control
+from driver import find, git
 from test_logs import (setup, open_logs, ready, log_path, log_state, end_visible,
                        anchor, assert_same_anchor, scroll_up_and_pause)
 from test_task_status import screenshot
@@ -20,13 +21,32 @@ def year_end():
 ROLLOVER = "new-year" if sys.platform == "linux" else "atomic-replace"
 
 
+def baseline_refresh(logs):
+    """Synchronize on an idle, completed auto read before changing the file."""
+    stamp = log_state(logs.tree())["refresh"]
+    def fresh(tree):
+        state = log_state(tree)
+        return (state["refresh"].startswith("自动读取 ") and
+                state["refresh"] != stamp and not state["refresh_error"])
+    return log_state(logs.wait(fresh, "completed automatic baseline"))["refresh"]
+
+
 def next_result(logs, before, timeout=5):
+    from driver import wait_for
+
+    def sequence(stamp):
+        assert " · 第 " in stamp, "expected a completed refresh"
+        return int(stamp.rsplit(" · 第 ", 1)[1].split()[0])
+
+    previous = sequence(before)
 
     def completed():
         tree = logs.tree()
         if tree:
             stamp = log_state(tree)["refresh"]
             if stamp.startswith("自动读取 ") and stamp != before:
+                assert sequence(stamp) == previous + 1, "missed refresh"
+                assert not log_state(tree)["refresh_error"]
                 return tree
 
     return wait_for(completed, timeout=timeout, description="first new automatic refresh")
@@ -55,8 +75,7 @@ def test_rotation_replaces_the_tail_and_preserves_follow_mode(
         tree = scroll_up_and_pause(logs, 30)
     original = find(tree, "logs-content")["text"]
     original_anchor = anchor(tree)
-    tree = next_result(logs, log_state(tree)["refresh"])
-    baseline = log_state(tree)["refresh"]
+    baseline = baseline_refresh(logs)
     replacement = f"NEW_{prefix}\nFINAL_{prefix}"
     destination = path
     if mode == "rename":
@@ -106,6 +125,7 @@ def test_missing_daily_file_then_automatic_writer_recovers(app_factory, isolated
     logs = open_logs(app)
     tree = ready(logs, "Application started")
     path = log_path(app, tree)
+    baseline = baseline_refresh(logs)
     old = path.read_bytes()
     if mode == "new-year":
         assert path.name == "operations-2030-12-31.log"
@@ -115,10 +135,21 @@ def test_missing_daily_file_then_automatic_writer_recovers(app_factory, isolated
         yesterday = path.rename(path.with_suffix(".archived"))
         today = path
     assert not today.exists()
-    tree = wait_for(lambda: current if (current := logs.tree()) and log_path(app, current) == today
-                    and find(current, "logs-content")["text"] == "No logs recorded today." else None,
-                    timeout=25, description="missing daily file automatically selected")
+    import time
+    deadline = time.monotonic() + 25
+    while time.monotonic() < deadline:
+        tree = next_result(logs, baseline)
+        baseline = log_state(tree)["refresh"]
+        if log_path(app, tree) == today:
+            break
+        assert mode == "new-year" and log_path(app, tree) == yesterday
+        assert "Application started" in find(tree, "logs-content")["text"]
+    else:
+        pytest.fail("missing daily file not selected")
+    assert find(tree, "logs-content")["text"] == "No logs recorded today."
     assert not today.exists()
+    copy = control(logs, "logs-copy")
+    assert not copy.enabled and not copy.can_activate
     assert not find(tree, "logs-copy")["interactive"]
     assert log_state(tree)["following"]
     (repo / "tracked.txt").write_text("stage after rotation\n", encoding="utf-8")
@@ -143,7 +174,7 @@ def test_oversized_final_entry_remains_readable_and_followed(
     logs = open_logs(app)
     tree = ready(logs, "Application started")
     path = log_path(app, tree)
-    baseline = log_state(next_result(logs, log_state(tree)["refresh"]))["refresh"]
+    baseline = baseline_refresh(logs)
     marker = "LONG_END_" + uuid.uuid4().hex
     data = "old\n" + character * count + marker + "\n"
     path.write_bytes(data.encode("utf-8"))
@@ -160,3 +191,22 @@ def test_oversized_final_entry_remains_readable_and_followed(
         assert root["y"] <= bounds["y"] < bounds["y"] + bounds["height"] <= root["y"] + root["height"], identifier
     logs.wait(end_visible, "oversized final entry followed")
     screenshot(logs, "oversized-final-entry.png")
+
+
+@pytest.mark.p1
+def test_late_observer_cannot_accept_recovery_as_first_read(app_factory, isolated_git):
+    app, _ = setup(app_factory, isolated_git)
+    logs = open_logs(app)
+    tree = ready(logs, "Application started")
+    path = log_path(app, tree)
+    baseline = baseline_refresh(logs)
+    path.rename(path.with_suffix(".before-error"))
+    path.mkdir()
+    try:
+        logs.wait(lambda t: log_state(t)["refresh_error"], "first refresh failed")
+    finally:
+        path.rmdir()
+    path.write_text("recovered", encoding="utf-8")
+    ready(logs, "recovered")
+    with pytest.raises(AssertionError, match="missed refresh"):
+        next_result(logs, baseline)

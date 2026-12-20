@@ -333,6 +333,79 @@ mod tests {
         assert!(cx.windows().is_empty());
     }
 
+    #[gpui::test(iterations = 4)]
+    fn real_reads_coalesce_and_preserve_the_first_rotation_result(cx: &mut TestAppContext) {
+        cx.skip_drawing();
+        let parent = cx.new(|_| GitMasterApp::new());
+        parent.update(cx, GitMasterApp::open_logs);
+        let logs = finish_open(&parent, cx);
+        cx.run_until_parked();
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("daily.log");
+        std::fs::write(&path, "original").unwrap();
+        let start = logs
+            .update(cx, |view, _, cx| {
+                view.selected_file = Some(path.clone());
+                view.refresh(false, cx);
+                view.revision
+            })
+            .unwrap();
+        cx.run_until_parked();
+        logs.update(cx, |view, _, cx| {
+            assert_eq!(view.viewer.state.display_text(), "original");
+            view.viewer.following = false;
+            std::fs::rename(&path, directory.path().join("archive")).unwrap();
+            std::fs::write(&path, "rotated").unwrap();
+            view.refresh(false, cx);
+            view.refresh(false, cx);
+            for _ in 0..3 {
+                view.refresh(true, cx);
+            }
+            assert_eq!(view.revision, start + 1);
+            assert!(view.manual_requested);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        logs.update(cx, |view, _, cx| {
+            assert_eq!(view.revision, start + 2);
+            assert_eq!(view.completed_reads, start + 2);
+            assert!(view.last_refresh.as_ref().unwrap().starts_with("手动刷新 "));
+            assert!(!view.manual_requested && !view.reading);
+            assert_eq!(view.viewer.pending.as_ref().unwrap().text, "rotated");
+            std::fs::remove_file(&path).unwrap();
+            std::fs::create_dir(&path).unwrap();
+            view.refresh(false, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        logs.update(cx, |view, _, cx| {
+            assert_eq!(view.revision, start + 3);
+            assert!(
+                view.viewer
+                    .refresh_error
+                    .as_ref()
+                    .unwrap()
+                    .contains("Cannot read")
+            );
+            assert_eq!(view.viewer.state.display_text(), "original");
+            assert_eq!(view.viewer.pending.as_ref().unwrap().text, "rotated");
+            std::fs::remove_dir(&path).unwrap();
+            std::fs::write(&path, "recovered").unwrap();
+            view.refresh(false, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        logs.update(cx, |view, window, _| {
+            assert_eq!(view.completed_reads, start + 4);
+            assert!(view.viewer.refresh_error.is_none());
+            assert_eq!(view.viewer.state.display_text(), "original");
+            view.viewer.resume();
+            assert_eq!(view.viewer.state.display_text(), "recovered");
+            window.remove_window();
+        })
+        .unwrap();
+    }
+
     #[gpui::test(iterations = 8)]
     fn close_cancels_read_and_polling_even_if_a_frame_retains_the_view(cx: &mut TestAppContext) {
         cx.skip_drawing();

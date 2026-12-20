@@ -335,13 +335,13 @@ def test_paused_read_errors_preserve_content_and_viewport(app_factory, isolated_
     original = find(tree, "logs-content")["text"]
     original_anchor = anchor(tree)
     backup = path.with_suffix(".saved")
+    probe = LogProbe(logs)
     try:
         path.rename(backup)
         path.mkdir()
         tree = logs.wait(lambda t: log_state(t)["refresh_error"] and
                          log_state(t)["refresh"].startswith("自动读取 "), "automatic read failed")
         if mode != "automatic":
-            probe = LogProbe(logs)
             baseline = probe.fresh_auto(error=True)
             probe.click()
             if mode == "late-status":

@@ -22,34 +22,30 @@ ROLLOVER = "new-year" if sys.platform == "linux" else "atomic-replace"
 
 
 def baseline_refresh(logs):
-    """Synchronize on an idle, completed auto read before changing the file."""
-    stamp = log_state(logs.tree())["refresh"]
-    def fresh(tree):
-        state = log_state(tree)
-        return (state["completed"] and state["refresh"].startswith("自动读取 ") and
-                state["refresh"] != stamp and not state["refresh_error"])
-    return log_state(logs.wait(fresh, "completed automatic baseline"))["refresh"]
+    from log_probe import LogProbe
+    probe = logs.probe or LogProbe(logs)
+    return probe.fresh_auto(error=False)
 
 
-def next_result(logs, before, timeout=5):
-    from driver import wait_for
+def next_result(logs, before):
+    probe = logs.probe
+    probe.expect("自动读取", number=before + 1, newer_than=before, error=False)
+    read = probe.read()
+    assert read["stamp"] == ("自动读取", before + 1), "missed refresh during property reads"
+    assert not read["error"], "first refresh failed"
+    return read
 
-    def sequence(stamp):
-        assert " · 第 " in stamp, "expected a completed refresh"
-        return int(stamp.rsplit(" · 第 ", 1)[1].split()[0])
 
-    previous = sequence(before)
-
-    def completed():
-        tree = logs.tree()
-        if tree:
-            stamp = log_state(tree)["refresh"]
-            if log_state(tree)["completed"] and stamp.startswith("自动读取 ") and stamp != before:
-                assert sequence(stamp) == previous + 1, "missed refresh"
-                assert not log_state(tree)["refresh_error"], "first refresh failed"
-                return tree
-
-    return wait_for(completed, timeout=timeout, description="first new automatic refresh")
+def stable(logs, read):
+    from test_logs import completed_view
+    tree = completed_view(logs, read["stamp"][1])
+    state = log_state(tree)
+    assert not state["refresh_error"]
+    assert state["path"] == read["path"]
+    assert state["truncated"] == read["truncated"]
+    assert state["pending"] == read["pending"]
+    assert find(tree, "logs-content")["text"] == read["text"]
+    return tree
 
 
 @pytest.mark.p1
@@ -65,9 +61,12 @@ def test_rotation_replaces_the_tail_and_preserves_follow_mode(
         assert path.name == "operations-2030-12-31.log"
     prefix = uuid.uuid4().hex
     # Both limits apply to the initial snapshot; replacement is deliberately short.
+    old = "".join(f"OLD_{prefix}_{i}: {'中' * 50}\n" for i in range(3000)).encode()
     before_tail = baseline_refresh(logs)
-    path.write_text("".join(f"OLD_{prefix}_{i}: {'中' * 50}\n" for i in range(3000)), encoding="utf-8")
-    tree = next_result(logs, before_tail)
+    path.write_bytes(old)
+    read = next_result(logs, before_tail)
+    assert read["truncated"] and read["text"].endswith("中" * 50)
+    tree = stable(logs, read)
     assert f"OLD_{prefix}_2999" in find(tree, "logs-content")["text"]
     assert log_state(tree)["completed"]
     logs.wait(end_visible, "old truncated tail is followed")
@@ -96,15 +95,18 @@ def test_rotation_replaces_the_tail_and_preserves_follow_mode(
         import time
         deadline = time.monotonic() + 25
         while time.monotonic() < deadline:
-            tree = next_result(logs, baseline)
-            baseline = log_state(tree)["refresh"]
-            if log_state(tree)["pending"] or log_path(app, tree) == destination:
+            read = next_result(logs, baseline)
+            baseline = read["stamp"][1]
+            if read["pending"] or Path(read["path"]).resolve() == destination:
                 break
-            assert find(tree, "logs-content")["text"] == original
+            assert read["text"] == original
         else:
             pytest.fail("midnight rotation was not observed")
     else:
-        tree = next_result(logs, baseline)
+        read = next_result(logs, baseline)
+    assert read["text"] == (original if paused else replacement)
+    assert read["pending"] == paused
+    tree = stable(logs, read)
     if paused:
         assert not log_state(tree)["following"]
         assert log_state(tree)["pending"]
@@ -128,8 +130,8 @@ def test_missing_daily_file_then_automatic_writer_recovers(app_factory, isolated
     logs = open_logs(app)
     tree = ready(logs, "Application started")
     path = log_path(app, tree)
-    baseline = baseline_refresh(logs)
     old = path.read_bytes()
+    baseline = baseline_refresh(logs)
     if mode == "new-year":
         assert path.name == "operations-2030-12-31.log"
         yesterday = path
@@ -141,14 +143,16 @@ def test_missing_daily_file_then_automatic_writer_recovers(app_factory, isolated
     import time
     deadline = time.monotonic() + 25
     while time.monotonic() < deadline:
-        tree = next_result(logs, baseline)
-        baseline = log_state(tree)["refresh"]
-        if log_path(app, tree) == today:
+        read = next_result(logs, baseline)
+        baseline = read["stamp"][1]
+        if Path(read["path"]).resolve() == today:
             break
-        assert mode == "new-year" and log_path(app, tree) == yesterday
-        assert "Application started" in find(tree, "logs-content")["text"]
+        assert mode == "new-year" and Path(read["path"]).resolve() == yesterday
+        assert "Application started" in read["text"]
     else:
         pytest.fail("missing daily file not selected")
+    tree = stable(logs, read)
+    assert log_path(app, tree) == today
     assert find(tree, "logs-content")["text"] == "No logs recorded today."
     assert not today.exists()
     copy = control(logs, "logs-copy")
@@ -177,13 +181,16 @@ def test_oversized_final_entry_remains_readable_and_followed(
     logs = open_logs(app)
     tree = ready(logs, "Application started")
     path = log_path(app, tree)
-    baseline = baseline_refresh(logs)
     marker = "LONG_END_" + uuid.uuid4().hex
     data = "old\n" + character * count + marker + "\n"
-    path.write_bytes(data.encode("utf-8"))
+    raw = data.encode("utf-8")
+    baseline = baseline_refresh(logs)
+    path.write_bytes(raw)
     # Independently compute the exact suffix on UTF-8 scalar boundaries.
     expected = data.encode("utf-8")[-256 * 1024:].decode("utf-8", errors="ignore").rstrip("\n")
-    tree = next_result(logs, baseline)
+    read = next_result(logs, baseline)
+    assert read["text"] == expected and read["truncated"]
+    tree = stable(logs, read)
     assert find(tree, "logs-content")["text"] == expected
     assert log_state(tree)["truncated"]
     assert log_state(tree)["following"]
@@ -219,9 +226,8 @@ def test_late_observer_cannot_accept_recovery_as_first_read(app_factory, isolate
 
 @pytest.mark.p1
 @pytest.mark.parametrize("payload", ["unicode", "rows"])
-def test_snapshot_across_refresh(app_factory, isolated_git, monkeypatch, payload):
+def test_snapshot_across_refresh(app_factory, isolated_git, payload):
     """Suspend an enumerated list until an independent read sees the next revision."""
-    import accessibility
 
     app, _ = setup(app_factory, isolated_git)
     logs = open_logs(app)
@@ -235,29 +241,20 @@ def test_snapshot_across_refresh(app_factory, isolated_git, monkeypatch, payload
         lines = [f"OLD_{i}" for i in range(3000)]
         data = ("\n".join(lines) + "\n").encode()
         expected = "\n".join(lines[-2000:])
-    original = accessibility.controls
-    observations = []
     baseline = baseline_refresh(logs)
+    observations = []
 
-    def interrupted(pid, title, **kwargs):
-        for item in original(pid, title, **kwargs):
-            if not kwargs and not observations:
-                key = (item.native.element_info.automation_id if sys.platform == "win32"
-                       else item.native.get_accessible_id())
-                if key == "logs-status":
-                    observations.append(None)  # Nested observations run uninterrupted.
-                    path.write_bytes(data)
-                    observations[0] = next_result(logs, baseline)
-            yield item
+    def interrupted():
+        # The old list is held, but writing must still follow the actual baseline.
+        assert logs.probe.sample()[:2] == ("自动读取", baseline)
+        path.write_bytes(data)
+        observations.append(next_result(logs, baseline))
 
-    monkeypatch.setattr(accessibility, "controls", interrupted)
-    resumed = logs.tree()
+    resumed = logs.probe.read(interrupt=interrupted)
     first, = observations
-    trees = [first, resumed, logs.tree()]
-    assert all(find(t, "logs-content")["text"] == expected for t in trees)
-    stamps = [log_state(t)["refresh"] for t in trees]
-    assert stamps == [stamps[0]] * 3
-    flags = [log_state(t)["truncated"] for t in trees]
-    assert flags == [True, True, True], (stamps, flags)
-    assert resumed["state"]["retries"] == 1
-    assert all(log_state(t)["completed"] and not log_state(t)["refresh_error"] for t in trees)
+    samples = [first, resumed, logs.probe.read()]
+    assert all(r["text"] == expected and not r["error"] for r in samples)
+    assert all(r["stamp"] == ("自动读取", baseline + 1) for r in samples)
+    assert [r["truncated"] for r in samples] == [True, True, True]
+    assert resumed["retries"] == 1
+    stable(logs, first)

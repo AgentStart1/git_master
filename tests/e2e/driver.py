@@ -44,6 +44,8 @@ def wait_for(predicate, *, timeout=15, description="condition"):
 
 class App:
     def __init__(self, binary, workspace, artifacts, env, *, wait_scan=True, state_link=None, process_env=None):
+        from contextlib import ExitStack
+        self.listeners = ExitStack()
         self.artifacts = artifacts
         artifacts.mkdir(parents=True, exist_ok=True)
         self.output = (artifacts / "app.log").open("wb")
@@ -312,6 +314,7 @@ class App:
             (self.artifacts / "logs-diagnostics-error.txt").write_text(str(error), encoding="utf-8")
 
     def close(self):
+        self.listeners.close()
         if self.proc.poll() is None:
             self.proc.terminate()
             try:

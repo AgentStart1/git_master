@@ -134,6 +134,12 @@ def snapshot(pid, title, expected_window=None):
     return _snapshot(pid, title, expected_window)
 
 
+def revision(stamp):
+    match = re.fullmatch(r"(自动读取|手动刷新) [0-9:.]+ · 第 ([0-9]+) 次", stamp)
+    if match:
+        return match[1], int(match[2])
+
+
 def _description(native):
     if sys.platform == "win32":
         element = native.element_info.element
@@ -265,7 +271,7 @@ def _read_tree(pid, title, window_id=None):
     if not is_main:
         assert "logs-status" in by_id, "missing log refresh status"
         state["refresh"] = by_id["logs-status"]["description"]
-        state["completed"] = bool(re.fullmatch(r"(?:自动读取|手动刷新) [0-9:.]+ · 第 [0-9]+ 次", state["refresh"]))
+        state["completed"] = revision(state["refresh"]) is not None
     if not is_main and "logs-content" in by_id:
         panel = by_id["logs-content"]
         viewport = by_id.get("logs-viewport", {}).get("bounds")

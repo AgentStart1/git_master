@@ -65,7 +65,7 @@ def test_reset_confirmation_and_dirty_tree_protection(app_factory, isolated_git,
     app.select(0, repo)
     app.tab("log")
     app.click("log-remote-origin-reset")
-    app.wait(lambda tree: find(tree, "test-prompt"), "reset confirmation")
+    app.wait(lambda tree: find(tree, "confirmation"), "reset confirmation")
     assert git(repo, "rev-parse", "HEAD").strip() == original
     app.prompt(False)
     assert git(repo, "rev-parse", "HEAD").strip() == original

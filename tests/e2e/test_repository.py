@@ -118,9 +118,9 @@ def test_branch_checkout_and_unmerged_deletion_preserve_data(app_factory, isolat
     assert (repo / "tracked.txt").read_text(encoding="utf-8") == "unsaved main work\n"
     app.click("blocked-close")
     app.click("log-delete-feature")
-    tree = app.wait(lambda t: app.idle(t) and find(t, "blocked-context"), "unmerged deletion blocked")
+    tree = app.wait(lambda t: app.idle(t) and find(t, "blocked-dialog"), "unmerged deletion blocked")
     assert "Branch deletion blocked" in status(tree)
-    assert not find(tree, "test-prompt")
+    assert not find(tree, "confirmation")
     assert git(repo, "rev-parse", "--verify", "feature").strip()
     assert (repo / "tracked.txt").read_text(encoding="utf-8") == "unsaved main work\n"
 

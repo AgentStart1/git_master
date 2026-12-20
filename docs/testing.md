@@ -2,7 +2,7 @@
 
 ## 端到端测试
 
-桌面测试使用 Python 3.12+ 与 pytest。测试启动真实 GPUI 可执行文件，通过桌面鼠标点击控件，经回环 JSON-RPC 观察已渲染视图树，并断言实际 Git 索引、文件、分支、stash 条目和本地远端。
+桌面测试使用 Python 3.12+ 与 pytest。测试启动真实 GPUI 可执行文件，通过桌面鼠标点击控件，通过 Windows UI Automation 或 Linux AT-SPI 读取 GPUI AccessKit 控件、调用系统动作，并断言实际 Git 索引、文件、分支、stash 条目和本地远端。
 
 先按[开发起步](../DEVELOPMENT.md#开发起步)安装 Rust、Git 和平台构建依赖，再安装 Python 测试依赖。
 
@@ -18,20 +18,25 @@ python -m pytest tests/e2e -v --junitxml=test-results/e2e.xml
 
 套件只构建一次专用 `git_master_e2e.exe`，不影响已经运行的开发可执行文件。它会移动鼠标并将自己的窗口置于前台，运行时避免操作桌面。测试必须串行，不要在共享桌面使用 pytest-xdist。
 
-Linux／X11 除 GPUI 构建依赖外，还需 `mesa-vulkan-drivers`、`xvfb`、`xauth`、`xdotool`、`xclip`、`scrot`、`gnome-screenshot` 和 `python3-tk`。Unicode 日志用例需要中文字体回退。最小环境可用 `fc-match 'monospace:charset=4e2d'` 检查，必要时安装 `fonts-droid-fallback`。安装后运行：
+Linux／X11 除 GPUI 构建依赖外，还需 `python3-venv`、`python3-gi`、`python3-pyatspi`、`at-spi2-core`、`dbus-x11`、`mesa-vulkan-drivers`、`xvfb`、`xauth`、`xdotool`、`xclip`、`scrot`、`gnome-screenshot` 和 `python3-tk`。Unicode 日志用例需要中文字体回退。最小环境可用 `fc-match 'monospace:charset=4e2d'` 检查，必要时安装 `fonts-droid-fallback`。使用系统解释器创建虚拟环境，保持 GI 原生扩展 ABI 一致。安装后运行：
 
 ```sh
-xvfb-run -a -s "-screen 0 1600x1200x24" python -m pytest tests/e2e -v --junitxml=test-results/e2e.xml
+/usr/bin/python3 -m venv --system-site-packages .venv
+. .venv/bin/activate
+python -m pip install -r tests/requirements.txt
+python -c "import gi, pyatspi; from gi.repository import Atspi, GLib"
+dbus-run-session -- xvfb-run -a -s "-screen 0 1600x1200x24" python -m pytest tests/e2e -v --junitxml=test-results/e2e.xml
 ```
 
-使用已有 test-rpc 构建：
+仅在开发主机或独立构建环境执行前两行。Linux 纯运行环境只执行最后一行，两个参数均指定已传入的同平台产物。应用须可执行，夹具会复制到可执行的临时目录并验证版本。
 
 ```sh
-cargo build --features test-rpc
-xvfb-run -a -s "-screen 0 1600x1200x24" python -m pytest tests/e2e --app-binary target/debug/git_master
+cargo build --locked
+rustc --edition=2024 tests/fixtures/difft_failure.rs -o target/debug/difft_failure
+dbus-run-session -- xvfb-run -a -s "-screen 0 1600x1200x24" python -m pytest tests/e2e --app-binary target/debug/git_master --failing-difft-binary target/debug/difft_failure
 ```
 
-Windows 用 `--app-binary target/debug/git_master_e2e.exe` 复用先前专用构建，或用 `--app-binary target/debug/git_master.exe` 运行 `cargo build --features test-rpc` 生成的程序。仅用于运行的桌面测试环境还可传入 `--failing-difft-binary PATH`，指定在构建机上由 `tests/fixtures/difft_failure.rs` 编译的夹具可执行文件，避免要求测试桌面安装 Rust 编译器。`-m p0` 只选关键用例，`-m p1` 选择核心流程用例。自定义选项前显式指定 `tests/e2e`，让 pytest 加载套件选项。此驱动尚未实现 macOS 桌面输入和 Wayland。
+Windows 用 `--app-binary target/debug/git_master_e2e.exe` 复用先前专用构建，或用 `--app-binary target/debug/git_master.exe` 运行 `cargo build --locked` 生成的程序。仅用于运行的桌面测试环境还可传入 `--failing-difft-binary PATH`，指定在构建机上由 `tests/fixtures/difft_failure.rs` 编译的夹具可执行文件，避免要求测试桌面安装 Rust 编译器。`-m p0` 只选关键用例，`-m p1` 选择核心流程用例。自定义选项前显式指定 `tests/e2e`，让 pytest 加载套件选项。此驱动尚未实现 macOS 桌面输入和 Wayland。
 
 各测试使用独立临时仓库、合成身份、禁用的个人／系统 Git 配置、仅本地远端和独立回环端口。夹具拆除时终止每个应用进程。超时轮询可观察条件，不假设操作在固定休眠后完成。测试代码不得操作开发者仓库。
 
@@ -76,7 +81,7 @@ P0 表示数据完整性或破坏性操作前的明确批准。P1 表示核心�
 
 依赖原生文件夹选择器或原生窗口标题栏拖动的用例只在 Windows 运行，在 Linux CI 跳过。这是功能覆盖，不是穷尽组合：系统原生对话框外观、外部终端或文件管理器启动和像素级外观仍需单独的桌面集成／视觉检查。macOS／Wayland 输入仍不属于驱动支持平台。Difftastic 解析与回退变体保留 Rust 覆盖；E2E 差异用例执行 runner 上可用的渲染器。
 
-`GIT_MASTER_TEST_CONFIG_DIR` 在测试构建启动线程前，重定向 libgit2 的 system／global／XDG／ProgramData 配置搜索路径。Git 子进程另用 `GIT_CONFIG_GLOBAL` 和 `GIT_CONFIG_NOSYSTEM`；两种配置读取器都必须隔离。生产构建不读取此测试专用设置。
+驱动给每次启动指定隔离的 APPDATA、XDG_CONFIG_HOME、LOCALAPPDATA 和空的绝对路径 .gitconfig，并设置 GIT_CONFIG_NOSYSTEM=1 与 GIT_CONFIG_GLOBAL。libgit2 在启动线程前将配置搜索目录指向该文件所在目录。
 
 ## 测试观察与确认边界
 
@@ -88,7 +93,7 @@ P0 表示数据完整性或破坏性操作前的明确批准。P1 表示核心�
 
 工作区菜单中的批量 Fetch／切换分支点击还须等待菜单关闭帧。空工作区没有 Git 操作完成事件，鼠标释放后的旧快照可能仍含菜单按钮位置；未等待关闭就点击下一项会误用这些位置。驱动单元测试用延迟绘制快照验证此顺序，不依赖固定休眠。
 
-另一个 Windows 回归将已完成扫描保留在 worker，打开并取消原生工作区选择器后再释放结果。目录提示归属与扫描任务归属分离的修复之前，该用例失败。`GIT_MASTER_TEST_SCAN_GATE` 仅在测试构建和 worker 线程有效，限时 30 秒，夹具在 `finally` 释放。文件夹切换用例等待原生对话框激活，通过标准原生控件消息填入并验证焦点 Edit 控件，用 Windows UI Automation 观察预期文件夹内容，再点击 Select Folder。shell 导航重建控件时只重试 ElementNotAvailableException 观察；预期文件夹条目仍必须出现。原生对话框用例需要 Windows PowerShell／UIAutomationClient；其他用例仍使用普通桌面点击与只读应用 RPC 观察。
+Windows 原生对话框通过 UI Automation 检查目标文件夹、取消及切换结果。扫描中取消还需可控的外部文件系统延迟。
 
 ### 异步导航回归
 
@@ -102,7 +107,7 @@ P0 表示数据完整性或破坏性操作前的明确批准。P1 表示核心�
 
 用 `python -m pytest tests/unit -q` 运行驱动变异检查。它们故意吞掉鼠标输入，或移除确认但不完成操作，要求驱动拒绝过时成功／错误消息和进行中状态。这些检查独立于桌面 E2E，也在 CI 运行。
 
-测试构建在真实绘制时跟踪控件边界，并附加到语义视图树节点。Python 找到测试进程的客户窗口，考虑显示缩放，点击已渲染控件，再等待对应 UI 与 Git 效果。应用状态修改 RPC 辅助方法为兼容保留，但 pytest 用例不调用。
+系统客户端按进程和准确窗口标题重新获取元素，使用 AutomationId 或 AccessibleId 定位，边界为屏幕坐标。用状态栏的通知编号加空闲状态区分同文操作。
 
 操作确认在生产和测试构建中使用同一跟随主题的 GPUI 组件。测试构建添加边界和状态观测，让桌面测试能点击真实 Cancel／Confirm 控件并执行批准回调。破坏性提示初始焦点为 Cancel，支持 Escape、Tab／方向键、Enter 和 Space。结构化风险字段和预览表通过工具包的字符串提示接口，以 JSON 形式传递；原生目录／文件选择器仍独立。视觉验收要求截图和对应状态比较。
 
@@ -119,7 +124,7 @@ CI 的平台矩阵、运行条件及产物保留时间见 [持续集成与发布
 
 任务反馈回归在 Git hook 暂停真实 Push，再让另一次 Push 以 120 行诊断被拒绝。它验证紧凑与展开面板边界、剩余内容高度、完成后自动折叠、完整剪贴板输出和远端 Git 状态。最后一行诊断具有真实绘制边界：起初必须位于详情视口外，滚轮滚动后完全进入。不能仅凭截图断言滚动成功。通过时的截图保存到该用例产物目录。
 
-十二个任务进度用例在实际 worker 边界暂停 Stage、Unstage、Save、Apply、Pop 和 Drop，每项分别在先前成功及可恢复失败之后执行。断言绘制摘要文本、新状态修订、旧详情折叠及最终 Git／索引／文件状态。`GIT_MASTER_TEST_WORKTREE_GATE` 指向测试专用 gate 目录；创建目录启用 gate，`entered` 确认 worker 到达，`release` 恢复，限时 30 秒。并发读取保留运行中修改操作的状态。共享 worker gate 也保留已有扫描取消边界。
+Stage、Unstage、Save、Apply、Pop 和 Drop 均需覆盖先前成功或失败后再次操作。核对通知变化、旧详情折叠、最终 Git 索引和文件。短暂进度的外部时序控制尚待验证。
 
 Windows 前台激活被拒绝时，驱动仅临时抬高自己的窗口，确认安全标题点属于测试进程后点击，再恢复正常叠放。绝不点击其他应用窗口来获取焦点。
 
@@ -129,15 +134,15 @@ Windows 前台激活被拒绝时，驱动仅临时抬高自己的窗口，确认
 
 独立应用日志窗口有自己的 GPUI entity、请求归属和可取消读取任务。`LogViewerHost` 在 UI 线程之外读取当前日期文件，将快照限制为最近 256 KiB 和 2,000 行。文件缺失显示空状态；读取错误可重试。关闭时释放视图并取消发布，重新打开创建新请求。已有日志脱敏仍由写入器负责。
 
-四个 P1 桌面用例验证独立窗口激活不改变主选择、刷新与剪贴板内容、基于已绘制末行边界的有界大日志滚动、缺失／读取错误恢复，以及读取暂停期间的关闭／重开。Windows 另测原生 Alt+F4 关闭。`GIT_MASTER_TEST_LOGS_GATE` 通过已有测试专用 worker gate 控制读取器。`get_logs_view_tree` 在日志窗口绘制后暴露只读快照；驱动按进程 ID 加精确标题选择窗口，使用各窗口自身边界。日志夹具修改文件前断言路径位于隔离测试状态内，并用唯一刷新标记拒绝过时快照。
+日志窗按进程和独立标题定位。覆盖刷新、剪贴板、末行可见性、异常恢复和关闭重开，Windows 另测 Alt+F4。修改前必须确认日志路径在隔离状态目录内。
 
 日志窗口每秒轮询，最多一个读取在途；手动刷新使用同一串行读取路径。轮询不将内容替换成加载页。独立于框架的 Viewer 模型在暂停跟随时缓冲成功快照，包括有界尾部滚动淘汰时。恢复后采用最新缓冲，在布局时请求底部对齐。向上滚轮立即暂停；向下输入在 GPUI 分发后检查真实滚动句柄，仅到底部才恢复。关闭窗口同时取消计时器和读取发布。所有读取错误保留最近可读快照及缓冲更新，固定高度状态行显示重试错误，不移动暂停视口；轮询无需点击即可恢复。
 
 另有三个 P1 桌面用例在不点击 Refresh 的情况下追加真实日志，断言跟随时绘制末行可见，验证向上滚动会在读取完成和尾部淘汰后仍冻结内容与位置，通过按钮和滚轮恢复，并覆盖自动读取失败／恢复。worker gate 让失败设置具有确定性。两个 Viewer 回归在 GPUI 之外覆盖缓冲／淘汰与自动错误恢复。
 
-日志审查新增四个桌面回归。自动读取和排队手动读取失败，都必须保留显示内容及精确的已绘制可见行位置，随后恢复到暂停缓冲。这两例在修复前均失败：自动错误插入新行，手动错误丢弃快照。结果 gate `GIT_MASTER_TEST_LOGS_RESULT_GATE` 按编号票据（`armed`、`N.hold`、`N.entered`、`N.release`、`N.completed`）保留已读取快照，限时 30 秒，由夹具清理。只有新窗口已加载并暂停后才释放旧窗口结果；代次、内容和跟随状态须在该完成及后两次轮询中保持。另一用例在读取暂停时排队三次手动点击，观察两次计时器 tick 不重叠工作，再证明下一请求来自手动队列；若用户在途中暂停，其结果应被缓冲。读取来源防止后续自动轮询错误满足排队刷新测试；移除手动队列分发已验证会使断言失败。观察计数器和结果 gate 只存在于测试构建；输入保持原生，RPC 保持只读。
+日志读失败要保留显示快照和行位置。重开后旧结果不能覆盖新窗口。需用外部可控文件系统验证延迟，另以 Rust 测试核对窗口代次和读取任务取消。
 
-九个轮转／截断桌面用例覆盖重命名后重建、复制后截断，以及 12 月 31 日到 1 月 1 日的按日路径切换，分别测试跟随和暂停。各例从有界大尾部开始，替换为短内容，断言精确内容／路径、截断重置、暂停时绘制位置及缓冲恢复。编号结果 gate 释放变化后第一次读取，同时拦住后续读取，避免后续轮询修补错误断言。新日期文件缺失时必须自动变空；真实 Stage 操作随后写入新日期文件并被跟随，不改变旧文件。GIT_MASTER_TEST_LOG_DATE 是测试构建专用日期文件依赖，读取器和写入器共享；生产始终使用本地日历日期，不修改系统时钟。日期文件通过原子替换更新。缓存第一次日文件路径已验证会在新年回归的首个变化后结果中失败。超大 Unicode 和 ASCII 条目必须保留精确有效后缀，将最后换行行显示在视口内，同时所有工具栏控件仍在窗口内。保留的大尾部必须实际布局少于 100 行，证明每帧工作有界。旧可执行文件显示空日志，在该例失败。Rust 回归覆盖精确字节边界行，以及无换行、LF 和 CRLF 的超大条目。
+轮转、截断、跨日和超长 Unicode 用例要核对内容、路径、暂停锚点、实际末行和复制结果。跨日需要独立可控时间环境，不能修改开发主机时钟。
 
 Linux／Xvfb 下，驱动先抬高按 PID／标题选定的原生窗口再聚焦：没有窗口管理器时，只聚焦主窗口会让 Logs 留在其上，将点击路由到错误界面。日志窗口辅助方法也等待首次绘制并显式激活每个新原生窗口，与主窗口启动一致；GPUI 可能让未聚焦 Xvfb 窗口闲置。新日期写入器测试双向切换。CI 检查 runner 已有的中文字体回退，供大型 Unicode 日志用例使用。
 
@@ -167,7 +172,7 @@ X11 滚轮输入是一批原生刻度事件。暂停测试须等同一完全可�
 
 `test_design_flows.py` 覆盖概览导航、不 checkout 的键盘分支过滤、只重试失败批处理远端、取消批量切换预览，以及取消暂存的只读冲突预览。确认测试显式回应提示；打开提示的操作不能先等待修改完成再回应。`test_appearance.py` 验证主题持久化及保留的导航／选择状态。
 
-模态键盘检查必须同时包含按下和释放。确认与恢复卡片在 Enter／Space 释放时响应并消费事件，防止焦点恢复后再次激活来源按钮。测试专用 `GIT_MASTER_TEST_DETAIL_READ_GATE`、`GIT_MASTER_TEST_WORKTREE_READ_GATE` 和 `GIT_MASTER_TEST_HISTORY_READ_GATE` 暂停真实后台读取，用于 pending／refresh／append 截图，使用同一有界 gate 和 `finally` 释放约定；不合成仓库数据，也不延迟生产构建。
+模态框的键盘验证须按下再释放 Enter 或 Space 并检查目标仅执行一次。异步验证须先证明请求正在执行，再检查返回原仓库后晚到结果不覆盖新数据。
 
 标准非模态主要操作共用 `ui::button_style::primary`：不透明文本、配套的正常／按下填充色、对比鲜明的焦点环，以及明确的禁用外观和原因。较亮的链接／状态强调色不用于白字按钮底色。悬停时保持文本颜色固定；GPUI 在悬停绘制前已按继承的文本样式塑形。
 

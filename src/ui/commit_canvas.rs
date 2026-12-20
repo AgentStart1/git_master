@@ -659,7 +659,7 @@ impl GitMasterApp {
                         cx.stop_propagation();
                     }),
                 );
-            self.track(&id, element)
+            element.into_any_element()
         });
 
         let canvas = div()
@@ -718,7 +718,7 @@ impl GitMasterApp {
                 cx.notify();
             }))
             .into_any_element();
-        self.track("commit-canvas", canvas)
+        canvas.into_any_element()
     }
 }
 

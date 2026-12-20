@@ -5,10 +5,6 @@ use std::sync::Mutex;
 static WRITER: Mutex<()> = Mutex::new(());
 
 pub fn path() -> PathBuf {
-    #[cfg(feature = "test-rpc")]
-    if let Some(dir) = std::env::var_os("GIT_MASTER_TEST_CONFIG_DIR") {
-        return PathBuf::from(dir).join("appearance");
-    }
     let base = std::env::var_os("APPDATA")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from))

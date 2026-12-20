@@ -138,173 +138,67 @@ impl GitMasterApp {
             Some(Err(error)) => format!("暂时无法读取这条提交。它可能不在本地对象库中。\n{error}"),
         };
         Some(
-            self.track(
-                "commit-details",
-                div()
-                    .id("commit-details")
-                    .role(Role::Group)
-                    .aria_label("提交详情")
-                    .accessibility_id("commit-details")
-                    .flex()
-                    .flex_col()
-                    .min_w(px(0.0))
-                    .w(px(328.0))
-                    .h_full()
-                    .flex_shrink_0()
-                    .border_l_1()
-                    .border_color(rgb(theme::palette().bg_overlay))
-                    .bg(rgb(theme::palette().bg_base))
-                    .child(
-                        div()
-                            .id("commit-details-scroll")
-                            .flex_1()
-                            .min_h(px(0.0))
-                            .overflow_y_scroll()
-                            .overflow_x_scroll()
-                            .px(px(18.0))
-                            .py(px(6.0))
-                            .text_sm()
-                            .child(render_commit_content(
-                                self,
-                                cx,
-                                self.commit_presentation.as_ref(),
-                                &text,
-                                self.detail
-                                    .as_ref()
-                                    .and_then(|d| d.head_labels.get(hash))
-                                    .cloned()
-                                    .unwrap_or_default(),
-                            ))
-                            .children(self.commit_canvas_layout.as_ref().map(|layout| {
-                                let links = layout
-                                    .edges
-                                    .iter()
-                                    .filter(|edge| {
-                                        edge.from.commit_id == *hash
-                                            && edge.kind
-                                                == super::commit_canvas::CanvasEdgeKind::Submodule
-                                    })
-                                    .collect::<Vec<_>>();
-                                div()
-                                    .flex()
-                                    .flex_col()
-                                    .gap(px(8.0))
-                                    .children((!links.is_empty()).then(|| {
-                                        div()
-                                            .mt(px(16.0))
-                                            .text_size(px(17.0))
-                                            .child("子模块引用 · gitlink")
-                                    }))
-                                    .children(links.into_iter().map(|edge| {
-                                        let target = edge.to.commit_id.clone();
-                                        let lane = edge.to.lane_id.clone();
-                                        let copied = format!("{lane}: {target}");
-                                        div()
-                                            .id(ElementId::Name(
-                                                format!("gitlink-copy-{lane}").into(),
-                                            ))
-                                            .text_size(px(14.0))
-                                            .focusable()
-                                            .tab_stop(true)
-                                            .keyboard_focus(|s| {
-                                                s.border_1()
-                                                    .border_color(rgb(theme::palette().accent))
-                                            })
-                                            .active(|s| s.bg(rgb(theme::palette().bg_overlay)))
-                                            .cursor_pointer()
-                                            .text_color(rgb(theme::palette().accent))
-                                            .child(format!(
-                                                "{lane} · {} · 复制",
-                                                target.chars().take(10).collect::<String>()
-                                            ))
-                                            .on_click(move |_, _, cx| {
-                                                cx.write_to_clipboard(ClipboardItem::new_string(
-                                                    copied.clone(),
-                                                ))
-                                            })
-                                    }))
-                            }))
-                            .children(
-                                (matches!(self.commit_text, Some(Err(_)))
-                                    && self
-                                        .commit_canvas_layout
-                                        .as_ref()
-                                        .is_some_and(|layout| layout.has_more))
-                                .then(|| {
+            div()
+                .id("commit-details")
+                .role(Role::Group)
+                .aria_label("提交详情")
+                .accessibility_id("commit-details")
+                .flex()
+                .flex_col()
+                .min_w(px(0.0))
+                .w(px(328.0))
+                .h_full()
+                .flex_shrink_0()
+                .border_l_1()
+                .border_color(rgb(theme::palette().bg_overlay))
+                .bg(rgb(theme::palette().bg_base))
+                .child(
+                    div()
+                        .id("commit-details-scroll")
+                        .flex_1()
+                        .min_h(px(0.0))
+                        .overflow_y_scroll()
+                        .overflow_x_scroll()
+                        .px(px(18.0))
+                        .py(px(6.0))
+                        .text_sm()
+                        .child(render_commit_content(
+                            self,
+                            cx,
+                            self.commit_presentation.as_ref(),
+                            &text,
+                            self.detail
+                                .as_ref()
+                                .and_then(|d| d.head_labels.get(hash))
+                                .cloned()
+                                .unwrap_or_default(),
+                        ))
+                        .children(self.commit_canvas_layout.as_ref().map(|layout| {
+                            let links = layout
+                                .edges
+                                .iter()
+                                .filter(|edge| {
+                                    edge.from.commit_id == *hash
+                                        && edge.kind
+                                            == super::commit_canvas::CanvasEdgeKind::Submodule
+                                })
+                                .collect::<Vec<_>>();
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap(px(8.0))
+                                .children((!links.is_empty()).then(|| {
                                     div()
-                                        .id("placeholder-load-more")
-                                        .role(Role::Button)
-                                        .aria_label("加载更多")
-                                        .accessibility_id("placeholder-load-more")
-                                        .py(px(12.0))
-                                        .focusable()
-                                        .tab_stop(true)
-                                        .keyboard_focus(|s| {
-                                            s.border_1().border_color(rgb(theme::palette().accent))
-                                        })
-                                        .active(|s| s.bg(rgb(theme::palette().bg_overlay)))
-                                        .cursor_pointer()
-                                        .text_color(rgb(theme::palette().accent))
-                                        .child("加载更多历史")
-                                        .on_click(
-                                            cx.listener(|this, _, _, cx| {
-                                                this.load_more_history(cx)
-                                            }),
-                                        )
-                                }),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(8.0))
-                            .p(px(8.0))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w(px(0.0))
-                                    .overflow_hidden()
-                                    .whitespace_nowrap()
-                                    .text_ellipsis()
-                                    .text_size(px(14.0))
-                                    .child(format!("提交 {}", &hash[..hash.len().min(10)])),
-                            )
-                            .child(
-                                div()
-                                    .id("copy-commit-details")
-                                    .role(Role::Button)
-                                    .aria_label("复制提交详情")
-                                    .accessibility_id("copy-commit-details")
-                                    .text_size(px(14.0))
-                                    .focusable()
-                                    .tab_stop(true)
-                                    .keyboard_focus(|s| {
-                                        s.border_1().border_color(rgb(theme::palette().accent))
-                                    })
-                                    .active(|s| s.bg(rgb(theme::palette().bg_overlay)))
-                                    .cursor_pointer()
-                                    .child("复制")
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        if let Some(Ok(text)) = &this.commit_text {
-                                            cx.write_to_clipboard(ClipboardItem::new_string(
-                                                text.clone(),
-                                            ));
-                                        } else if let Some((_, hash)) = &this.selected_commit {
-                                            cx.write_to_clipboard(ClipboardItem::new_string(
-                                                hash.clone(),
-                                            ));
-                                        }
-                                    })),
-                            )
-                            .child(
-                                self.track(
-                                    "close-commit-details",
+                                        .mt(px(16.0))
+                                        .text_size(px(17.0))
+                                        .child("子模块引用 · gitlink")
+                                }))
+                                .children(links.into_iter().map(|edge| {
+                                    let target = edge.to.commit_id.clone();
+                                    let lane = edge.to.lane_id.clone();
+                                    let copied = format!("{lane}: {target}");
                                     div()
-                                        .id("close-commit-details")
-                                        .role(Role::Button)
-                                        .aria_label("关闭提交详情")
-                                        .accessibility_id("close-commit-details")
+                                        .id(ElementId::Name(format!("gitlink-copy-{lane}").into()))
                                         .text_size(px(14.0))
                                         .focusable()
                                         .tab_stop(true)
@@ -313,15 +207,112 @@ impl GitMasterApp {
                                         })
                                         .active(|s| s.bg(rgb(theme::palette().bg_overlay)))
                                         .cursor_pointer()
-                                        .child("关闭")
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            this.close_commit_details();
-                                            cx.notify();
-                                        })),
-                                ),
-                            ),
-                    ),
-            ),
+                                        .text_color(rgb(theme::palette().accent))
+                                        .child(format!(
+                                            "{lane} · {} · 复制",
+                                            target.chars().take(10).collect::<String>()
+                                        ))
+                                        .on_click(move |_, _, cx| {
+                                            cx.write_to_clipboard(ClipboardItem::new_string(
+                                                copied.clone(),
+                                            ))
+                                        })
+                                }))
+                        }))
+                        .children(
+                            (matches!(self.commit_text, Some(Err(_)))
+                                && self
+                                    .commit_canvas_layout
+                                    .as_ref()
+                                    .is_some_and(|layout| layout.has_more))
+                            .then(|| {
+                                div()
+                                    .id("placeholder-load-more")
+                                    .role(Role::Button)
+                                    .aria_label("加载更多")
+                                    .accessibility_id("placeholder-load-more")
+                                    .py(px(12.0))
+                                    .focusable()
+                                    .tab_stop(true)
+                                    .keyboard_focus(|s| {
+                                        s.border_1().border_color(rgb(theme::palette().accent))
+                                    })
+                                    .active(|s| s.bg(rgb(theme::palette().bg_overlay)))
+                                    .cursor_pointer()
+                                    .text_color(rgb(theme::palette().accent))
+                                    .child("加载更多历史")
+                                    .on_click(
+                                        cx.listener(|this, _, _, cx| this.load_more_history(cx)),
+                                    )
+                            }),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.0))
+                        .p(px(8.0))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w(px(0.0))
+                                .overflow_hidden()
+                                .whitespace_nowrap()
+                                .text_ellipsis()
+                                .text_size(px(14.0))
+                                .child(format!("提交 {}", &hash[..hash.len().min(10)])),
+                        )
+                        .child(
+                            div()
+                                .id("copy-commit-details")
+                                .role(Role::Button)
+                                .aria_label("复制提交详情")
+                                .accessibility_id("copy-commit-details")
+                                .text_size(px(14.0))
+                                .focusable()
+                                .tab_stop(true)
+                                .keyboard_focus(|s| {
+                                    s.border_1().border_color(rgb(theme::palette().accent))
+                                })
+                                .active(|s| s.bg(rgb(theme::palette().bg_overlay)))
+                                .cursor_pointer()
+                                .child("复制")
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    if let Some(Ok(text)) = &this.commit_text {
+                                        cx.write_to_clipboard(ClipboardItem::new_string(
+                                            text.clone(),
+                                        ));
+                                    } else if let Some((_, hash)) = &this.selected_commit {
+                                        cx.write_to_clipboard(ClipboardItem::new_string(
+                                            hash.clone(),
+                                        ));
+                                    }
+                                })),
+                        )
+                        .child(
+                            div()
+                                .id("close-commit-details")
+                                .role(Role::Button)
+                                .aria_label("关闭提交详情")
+                                .accessibility_id("close-commit-details")
+                                .text_size(px(14.0))
+                                .focusable()
+                                .tab_stop(true)
+                                .keyboard_focus(|s| {
+                                    s.border_1().border_color(rgb(theme::palette().accent))
+                                })
+                                .active(|s| s.bg(rgb(theme::palette().bg_overlay)))
+                                .cursor_pointer()
+                                .child("关闭")
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.close_commit_details();
+                                    cx.notify();
+                                }))
+                                .into_any_element(),
+                        ),
+                )
+                .into_any_element(),
         )
     }
 }
@@ -429,20 +420,16 @@ fn render_commit_content(
                                 .child(value),
                         )
                         .children((label == "提交").then(|| {
-                            app.track(
-                                "commit-inline-copy",
-                                div()
-                                    .id("commit-inline-copy")
-                                    .focusable()
-                                    .tab_stop(true)
-                                    .cursor_pointer()
-                                    .child(icon("copy", 16.0))
-                                    .on_click(move |_, _, cx| {
-                                        cx.write_to_clipboard(ClipboardItem::new_string(
-                                            copied.clone(),
-                                        ))
-                                    }),
-                            )
+                            div()
+                                .id("commit-inline-copy")
+                                .focusable()
+                                .tab_stop(true)
+                                .cursor_pointer()
+                                .child(icon("copy", 16.0))
+                                .on_click(move |_, _, cx| {
+                                    cx.write_to_clipboard(ClipboardItem::new_string(copied.clone()))
+                                })
+                                .into_any_element()
                         }))
                 })),
         )
@@ -473,44 +460,42 @@ fn render_commit_content(
                     let expanded = app.commit_expanded_file.as_ref() == Some(&key);
                     let id = format!("commit-file-{index}");
                     let mut item = div().flex().flex_col().child(
-                        app.track(
-                            &id,
-                            div()
-                                .id(ElementId::Name(id.clone().into()))
-                                .flex()
-                                .items_center()
-                                .h(px(38.0))
-                                .gap(px(8.0))
-                                .border_b_1()
-                                .border_color(rgb(theme::palette().border))
-                                .focusable()
-                                .tab_stop(true)
-                                .cursor_pointer()
-                                .child(icon(
-                                    if expanded {
-                                        "chevron-down"
-                                    } else {
-                                        "chevron-right"
-                                    },
-                                    16.0,
-                                ))
-                                .child(icon("file", 18.0))
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .overflow_hidden()
-                                        .whitespace_nowrap()
-                                        .text_ellipsis()
-                                        .text_size(px(16.0))
-                                        .child(file.display_name.clone()),
-                                )
-                                .child(stat(format!("+{}", file.added), theme::palette().green))
-                                .child(stat(format!("-{}", file.removed), theme::palette().red))
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.toggle_commit_file(key.clone(), cx)
-                                })),
-                        ),
+                        div()
+                            .id(ElementId::Name(id.clone().into()))
+                            .flex()
+                            .items_center()
+                            .h(px(38.0))
+                            .gap(px(8.0))
+                            .border_b_1()
+                            .border_color(rgb(theme::palette().border))
+                            .focusable()
+                            .tab_stop(true)
+                            .cursor_pointer()
+                            .child(icon(
+                                if expanded {
+                                    "chevron-down"
+                                } else {
+                                    "chevron-right"
+                                },
+                                16.0,
+                            ))
+                            .child(icon("file", 18.0))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .overflow_hidden()
+                                    .whitespace_nowrap()
+                                    .text_ellipsis()
+                                    .text_size(px(16.0))
+                                    .child(file.display_name.clone()),
+                            )
+                            .child(stat(format!("+{}", file.added), theme::palette().green))
+                            .child(stat(format!("-{}", file.removed), theme::palette().red))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.toggle_commit_file(key.clone(), cx)
+                            }))
+                            .into_any_element(),
                     );
                     if expanded {
                         item = item.child(match &app.commit_file_preview {
@@ -553,55 +538,50 @@ fn render_commit_content(
                                 .child("提交正文"),
                         )
                         .child(
-                            app.track(
-                                "commit-message-source",
-                                div()
-                                    .id("commit-message-source")
-                                    .focusable()
-                                    .tab_stop(true)
-                                    .keyboard_focus(|s| {
-                                        s.border_1().border_color(rgb(theme::palette().accent))
-                                    })
-                                    .cursor_pointer()
-                                    .text_size(px(14.0))
-                                    .text_color(rgb(theme::palette().accent))
-                                    .child(if app.commit_message_source {
-                                        "预览"
-                                    } else {
-                                        "原文"
-                                    })
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.commit_message_source = !this.commit_message_source;
-                                        cx.notify();
-                                    })),
-                            ),
+                            div()
+                                .id("commit-message-source")
+                                .focusable()
+                                .tab_stop(true)
+                                .keyboard_focus(|s| {
+                                    s.border_1().border_color(rgb(theme::palette().accent))
+                                })
+                                .cursor_pointer()
+                                .text_size(px(14.0))
+                                .text_color(rgb(theme::palette().accent))
+                                .child(if app.commit_message_source {
+                                    "预览"
+                                } else {
+                                    "原文"
+                                })
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.commit_message_source = !this.commit_message_source;
+                                    cx.notify();
+                                }))
+                                .into_any_element(),
                         )
                         .child(
-                            app.track(
-                                "commit-message-copy",
-                                div()
-                                    .id("commit-message-copy")
-                                    .focusable()
-                                    .tab_stop(true)
-                                    .keyboard_focus(|s| {
-                                        s.border_1().border_color(rgb(theme::palette().accent))
-                                    })
-                                    .cursor_pointer()
-                                    .text_size(px(14.0))
-                                    .child("复制正文")
-                                    .on_click({
-                                        let source = data.description.clone();
-                                        move |_, _, cx| {
-                                            cx.write_to_clipboard(ClipboardItem::new_string(
-                                                source.clone(),
-                                            ))
-                                        }
-                                    }),
-                            ),
+                            div()
+                                .id("commit-message-copy")
+                                .focusable()
+                                .tab_stop(true)
+                                .keyboard_focus(|s| {
+                                    s.border_1().border_color(rgb(theme::palette().accent))
+                                })
+                                .cursor_pointer()
+                                .text_size(px(14.0))
+                                .child("复制正文")
+                                .on_click({
+                                    let source = data.description.clone();
+                                    move |_, _, cx| {
+                                        cx.write_to_clipboard(ClipboardItem::new_string(
+                                            source.clone(),
+                                        ))
+                                    }
+                                })
+                                .into_any_element(),
                         ),
                 )
-                .child(app.track(
-                    "commit-message-body",
+                .child(
                     if app.commit_message_source {
                         div()
                             .whitespace_normal()
@@ -609,8 +589,9 @@ fn render_commit_content(
                             .into_any_element()
                     } else {
                         super::markdown::render(&data.markdown)
-                    },
-                )),
+                    }
+                    .into_any_element(),
+                ),
         )
         .into_any_element()
 }

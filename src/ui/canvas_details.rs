@@ -124,85 +124,77 @@ impl GitMasterApp {
             .border_color(rgb(theme::palette().border));
         if uninitialized {
             actions = actions.child(
-                self.track(
-                    "placeholder-init",
-                    div()
-                        .id("placeholder-init")
-                        .p(px(10.0))
-                        .map(|button| super::button_style::primary(button, !self.busy))
-                        .child(if initializing {
-                            "正在初始化…"
-                        } else if failed {
-                            "重试初始化"
-                        } else {
-                            "初始化子模块"
-                        })
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            if let Some(relative) = relative.clone() {
-                                this.init_canvas_submodule(root.clone(), relative, cx);
-                            }
-                        })),
-                ),
+                div()
+                    .id("placeholder-init")
+                    .p(px(10.0))
+                    .map(|button| super::button_style::primary(button, !self.busy))
+                    .child(if initializing {
+                        "正在初始化…"
+                    } else if failed {
+                        "重试初始化"
+                    } else {
+                        "初始化子模块"
+                    })
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if let Some(relative) = relative.clone() {
+                            this.init_canvas_submodule(root.clone(), relative, cx);
+                        }
+                    }))
+                    .into_any_element(),
             );
         } else if layout.has_more {
             actions = actions.child(
-                self.track(
-                    "placeholder-load-more",
-                    div()
-                        .id("placeholder-load-more")
-                        .p(px(10.0))
-                        .focusable()
-                        .tab_stop(true)
-                        .keyboard_focus(|s| s.border_1().border_color(rgb(theme::palette().accent)))
-                        .active(|s| s.bg(rgb(theme::palette().bg_overlay)))
-                        .cursor_pointer()
-                        .child("加载更多历史")
-                        .on_click(cx.listener(|this, _, _, cx| this.load_more_history(cx))),
-                ),
-            );
-        }
-        actions = actions.child(
-            self.track(
-                "placeholder-copy",
                 div()
-                    .id("placeholder-copy")
+                    .id("placeholder-load-more")
                     .p(px(10.0))
-                    .border_1()
-                    .border_color(rgb(theme::palette().border))
                     .focusable()
                     .tab_stop(true)
                     .keyboard_focus(|s| s.border_1().border_color(rgb(theme::palette().accent)))
                     .active(|s| s.bg(rgb(theme::palette().bg_overlay)))
                     .cursor_pointer()
-                    .child("复制地址 / 引用")
-                    .on_click(move |_, _, cx| {
-                        cx.write_to_clipboard(ClipboardItem::new_string(copied.clone()))
-                    }),
-            ),
+                    .child("加载更多历史")
+                    .on_click(cx.listener(|this, _, _, cx| this.load_more_history(cx)))
+                    .into_any_element(),
+            );
+        }
+        actions = actions.child(
+            div()
+                .id("placeholder-copy")
+                .p(px(10.0))
+                .border_1()
+                .border_color(rgb(theme::palette().border))
+                .focusable()
+                .tab_stop(true)
+                .keyboard_focus(|s| s.border_1().border_color(rgb(theme::palette().accent)))
+                .active(|s| s.bg(rgb(theme::palette().bg_overlay)))
+                .cursor_pointer()
+                .child("复制地址 / 引用")
+                .on_click(move |_, _, cx| {
+                    cx.write_to_clipboard(ClipboardItem::new_string(copied.clone()))
+                })
+                .into_any_element(),
         );
         Some(
-            self.track(
-                "placeholder-details",
-                div()
-                    .id("placeholder-details")
-                    .w(px(328.0))
-                    .min_w_0()
-                    .h_full()
-                    .flex_shrink_0()
-                    .flex()
-                    .flex_col()
-                    .border_l_1()
-                    .border_color(rgb(theme::palette().border))
-                    .child(
-                        div()
-                            .id("placeholder-details-scroll")
-                            .flex_1()
-                            .min_h_0()
-                            .overflow_y_scroll()
-                            .child(panel),
-                    )
-                    .child(actions),
-            ),
+            div()
+                .id("placeholder-details")
+                .w(px(328.0))
+                .min_w_0()
+                .h_full()
+                .flex_shrink_0()
+                .flex()
+                .flex_col()
+                .border_l_1()
+                .border_color(rgb(theme::palette().border))
+                .child(
+                    div()
+                        .id("placeholder-details-scroll")
+                        .flex_1()
+                        .min_h_0()
+                        .overflow_y_scroll()
+                        .child(panel),
+                )
+                .child(actions)
+                .into_any_element(),
         )
     }
 }

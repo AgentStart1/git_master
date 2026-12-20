@@ -84,26 +84,33 @@ impl GitMasterApp {
                 .and_then(|file| file.parent().map(std::path::Path::to_owned))
                 .unwrap_or(path);
             toolbar = toolbar.child(
-                self.track(
-                    "changes-open-directory",
-                    div()
-                        .id("changes-open-directory")
-                        .px(px(10.0))
-                        .text_size(px(15.0))
-                        .focusable()
-                        .tab_stop(true)
-                        .keyboard_focus(|s| s.border_1().border_color(rgb(theme::palette().accent)))
-                        .active(|s| s.bg(rgb(theme::palette().bg_overlay)))
-                        .cursor_pointer()
-                        .child("打开所在目录")
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.open_overview_location(directory.clone(), false, cx)
-                        })),
-                ),
+                div()
+                    .id("changes-open-directory")
+                    .px(px(10.0))
+                    .text_size(px(15.0))
+                    .focusable()
+                    .tab_stop(true)
+                    .keyboard_focus(|s| s.border_1().border_color(rgb(theme::palette().accent)))
+                    .active(|s| s.bg(rgb(theme::palette().bg_overlay)))
+                    .cursor_pointer()
+                    .child("打开所在目录")
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.open_overview_location(directory.clone(), false, cx)
+                    }))
+                    .into_any_element(),
             );
         }
         let mut body = div()
             .id("worktree-content")
+            .role(Role::Group)
+            .aria_label(if stash {
+                "暂存记录"
+            } else if count == 0 {
+                "工作区干净"
+            } else {
+                "变更"
+            })
+            .accessibility_id("worktree-content")
             .flex()
             .flex_col()
             .flex_1()
@@ -137,26 +144,24 @@ impl GitMasterApp {
                         detail.file_status.conflicted
                     )))
                     .child(
-                        self.track(
-                            "conflict-terminal",
-                            div()
-                                .id("conflict-terminal")
-                                .accessibility_id("conflict-terminal")
-                                .role(Role::Button)
-                                .aria_label("打开终端")
-                                .focusable()
-                                .tab_stop(true)
-                                .keyboard_focus(|s| {
-                                    s.border_1().border_color(rgb(theme::palette().accent))
-                                })
-                                .active(|s| s.bg(rgb(theme::palette().bg_overlay)))
-                                .cursor_pointer()
-                                .text_size(px(15.0))
-                                .child("打开终端")
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.open_overview_location(path.clone(), true, cx)
-                                })),
-                        ),
+                        div()
+                            .id("conflict-terminal")
+                            .accessibility_id("conflict-terminal")
+                            .role(Role::Button)
+                            .aria_label("打开终端")
+                            .focusable()
+                            .tab_stop(true)
+                            .keyboard_focus(|s| {
+                                s.border_1().border_color(rgb(theme::palette().accent))
+                            })
+                            .active(|s| s.bg(rgb(theme::palette().bg_overlay)))
+                            .cursor_pointer()
+                            .text_size(px(15.0))
+                            .child("打开终端")
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.open_overview_location(path.clone(), true, cx)
+                            }))
+                            .into_any_element(),
                     ),
             );
         }
@@ -365,42 +370,39 @@ impl GitMasterApp {
                             .child(kind.map_or("", crate::worktree::ChangeKind::badge)),
                     )
                     .child(
-                        self.track(
-                            &id,
-                            div()
-                                .id(ElementId::Name(id.clone().into()))
-                                .accessibility_id(id.clone())
-                                .role(Role::ListBoxOption)
-                                .aria_label(format!(
-                                    "{} {}",
-                                    if section == PreviewSection::Staged {
-                                        "已暂存"
-                                    } else {
-                                        "未暂存"
-                                    },
-                                    path.display()
-                                ))
-                                .aria_selected(selected)
-                                .accessibility_id(id.clone())
-                                .flex_1()
-                                .min_w(px(0.0))
-                                .text_size(px(16.0))
-                                .overflow_hidden()
-                                .whitespace_nowrap()
-                                .text_ellipsis()
-                                .focusable()
-                                .tab_stop(true)
-                                .keyboard_focus(|s| {
-                                    s.border_1().border_color(rgb(theme::palette().accent))
-                                })
-                                .active(|s| s.bg(rgb(theme::palette().bg_overlay)))
-                                .cursor_pointer()
-                                .child(path.display().to_string())
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.preview_section = section;
-                                    this.run_worktree(Action::Diff(path.clone()), cx);
-                                })),
-                        ),
+                        div()
+                            .id(ElementId::Name(id.clone().into()))
+                            .accessibility_id(id.clone())
+                            .role(Role::ListBoxOption)
+                            .aria_label(format!(
+                                "{} {}",
+                                if section == PreviewSection::Staged {
+                                    "已暂存"
+                                } else {
+                                    "未暂存"
+                                },
+                                path.display()
+                            ))
+                            .aria_selected(selected)
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .text_size(px(16.0))
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_ellipsis()
+                            .focusable()
+                            .tab_stop(true)
+                            .keyboard_focus(|s| {
+                                s.border_1().border_color(rgb(theme::palette().accent))
+                            })
+                            .active(|s| s.bg(rgb(theme::palette().bg_overlay)))
+                            .cursor_pointer()
+                            .child(path.display().to_string())
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.preview_section = section;
+                                this.run_worktree(Action::Diff(path.clone()), cx);
+                            }))
+                            .into_any_element(),
                     )
                     .child(if section == PreviewSection::Staged {
                         self.worktree_button(
@@ -532,27 +534,25 @@ impl GitMasterApp {
                 .and_then(|p| p.parent().map(std::path::Path::to_owned))
                 .unwrap_or(path);
             preview = preview.child(
-                self.track(
-                    "changes-open-directory",
-                    div()
-                        .id("changes-open-directory")
-                        .accessibility_id("changes-open-directory")
-                        .role(Role::Button)
-                        .aria_label("打开目录")
-                        .px(px(18.0))
-                        .py(px(5.0))
-                        .text_size(px(13.0))
-                        .text_color(rgb(theme::palette().accent))
-                        .focusable()
-                        .tab_stop(true)
-                        .keyboard_focus(|s| s.border_1().border_color(rgb(theme::palette().accent)))
-                        .active(|s| s.bg(rgb(theme::palette().bg_overlay)))
-                        .cursor_pointer()
-                        .child("在外部查看 · 打开所在目录")
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.open_overview_location(directory.clone(), false, cx)
-                        })),
-                ),
+                div()
+                    .id("changes-open-directory")
+                    .accessibility_id("changes-open-directory")
+                    .role(Role::Button)
+                    .aria_label("打开目录")
+                    .px(px(18.0))
+                    .py(px(5.0))
+                    .text_size(px(13.0))
+                    .text_color(rgb(theme::palette().accent))
+                    .focusable()
+                    .tab_stop(true)
+                    .keyboard_focus(|s| s.border_1().border_color(rgb(theme::palette().accent)))
+                    .active(|s| s.bg(rgb(theme::palette().bg_overlay)))
+                    .cursor_pointer()
+                    .child("在外部查看 · 打开所在目录")
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.open_overview_location(directory.clone(), false, cx)
+                    }))
+                    .into_any_element(),
             );
         }
         if let Some((_, _, root, _, _)) = self.selected_remote_action_target()
@@ -560,24 +560,22 @@ impl GitMasterApp {
         {
             let file = root.join(selected);
             preview = preview.child(
-                self.track(
-                    "changes-open-file",
-                    div()
-                        .id("changes-open-file")
-                        .accessibility_id("changes-open-file")
-                        .role(Role::Button)
-                        .aria_label("打开文件")
-                        .px(px(18.0))
-                        .py(px(6.0))
-                        .text_color(rgb(theme::palette().accent))
-                        .focusable()
-                        .tab_stop(true)
-                        .cursor_pointer()
-                        .child("在外部打开此文件")
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.open_overview_location(file.clone(), false, cx)
-                        })),
-                ),
+                div()
+                    .id("changes-open-file")
+                    .accessibility_id("changes-open-file")
+                    .role(Role::Button)
+                    .aria_label("打开文件")
+                    .px(px(18.0))
+                    .py(px(6.0))
+                    .text_color(rgb(theme::palette().accent))
+                    .focusable()
+                    .tab_stop(true)
+                    .cursor_pointer()
+                    .child("在外部打开此文件")
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.open_overview_location(file.clone(), false, cx)
+                    }))
+                    .into_any_element(),
             );
         }
         preview = preview.child(self.section_diff(snapshot, false, cx));
@@ -614,54 +612,51 @@ impl GitMasterApp {
             let id = format!("stash-select-{oid}");
             let selected = self.worktree_selection().as_deref() == Some(&oid.to_string());
             list = list.child(
-                self.track(
-                    &id,
-                    div()
-                        .id(ElementId::Name(id.clone().into()))
-                        .accessibility_id(id.clone())
-                        .role(Role::ListBoxOption)
-                        .aria_label(format!(
-                            "stash@{{{}}} {} {} {}",
-                            entry.index, oid, entry.branch, entry.message
-                        ))
-                        .aria_selected(selected)
-                        .accessibility_id(id.clone())
-                        .flex()
-                        .flex_col()
-                        .gap(px(8.0))
-                        .p(px(18.0))
-                        .border_b_1()
-                        .border_color(rgb(theme::palette().border))
-                        .bg(rgb(if selected {
-                            theme::palette().accent_soft
-                        } else {
-                            theme::palette().bg_base
-                        }))
-                        .focusable()
-                        .tab_stop(true)
-                        .keyboard_focus(|s| s.border_1().border_color(rgb(theme::palette().accent)))
-                        .active(|s| s.bg(rgb(theme::palette().bg_overlay)))
-                        .cursor_pointer()
-                        .child(
-                            div()
-                                .flex()
-                                .justify_between()
-                                .text_size(px(16.0))
-                                .child(format!("stash@{{{}}}", entry.index))
-                                .child(entry.date.split(' ').next().unwrap_or("").to_owned()),
-                        )
-                        .child(div().text_size(px(16.0)).child(entry.message.clone()))
-                        .child(
-                            div()
-                                .text_size(px(14.0))
-                                .text_color(rgb(theme::palette().text_subtle))
-                                .child(format!("分支 · {}", entry.branch)),
-                        )
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.preview_section = PreviewSection::Working;
-                            this.run_worktree(Action::ShowStash(oid), cx);
-                        })),
-                ),
+                div()
+                    .id(ElementId::Name(id.clone().into()))
+                    .accessibility_id(id.clone())
+                    .role(Role::ListBoxOption)
+                    .aria_label(format!(
+                        "stash@{{{}}} {} {} {}",
+                        entry.index, oid, entry.branch, entry.message
+                    ))
+                    .aria_selected(selected)
+                    .flex()
+                    .flex_col()
+                    .gap(px(8.0))
+                    .p(px(18.0))
+                    .border_b_1()
+                    .border_color(rgb(theme::palette().border))
+                    .bg(rgb(if selected {
+                        theme::palette().accent_soft
+                    } else {
+                        theme::palette().bg_base
+                    }))
+                    .focusable()
+                    .tab_stop(true)
+                    .keyboard_focus(|s| s.border_1().border_color(rgb(theme::palette().accent)))
+                    .active(|s| s.bg(rgb(theme::palette().bg_overlay)))
+                    .cursor_pointer()
+                    .child(
+                        div()
+                            .flex()
+                            .justify_between()
+                            .text_size(px(16.0))
+                            .child(format!("stash@{{{}}}", entry.index))
+                            .child(entry.date.split(' ').next().unwrap_or("").to_owned()),
+                    )
+                    .child(div().text_size(px(16.0)).child(entry.message.clone()))
+                    .child(
+                        div()
+                            .text_size(px(14.0))
+                            .text_color(rgb(theme::palette().text_subtle))
+                            .child(format!("分支 · {}", entry.branch)),
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.preview_section = PreviewSection::Working;
+                        this.run_worktree(Action::ShowStash(oid), cx);
+                    }))
+                    .into_any_element(),
             );
         }
         let selected = snapshot
@@ -788,34 +783,34 @@ impl GitMasterApp {
                         .into_iter()
                         .map(|section| {
                             let id = format!("stash-section-{}", section.key());
-                            self.track(
-                                &id,
-                                div()
-                                    .id(ElementId::Name(
-                                        format!("stash-section-{}", section.key()).into(),
-                                    ))
-                                    .px(px(10.0))
-                                    .py(px(6.0))
-                                    .text_size(px(17.0))
-                                    .border_b_2()
-                                    .border_color(rgb(if self.preview_section == section {
-                                        theme::palette().accent
-                                    } else {
-                                        theme::palette().bg_base
-                                    }))
-                                    .focusable()
-                                    .tab_stop(true)
-                                    .keyboard_focus(|s| {
-                                        s.border_1().border_color(rgb(theme::palette().accent))
-                                    })
-                                    .active(|s| s.bg(rgb(theme::palette().bg_overlay)))
-                                    .cursor_pointer()
-                                    .child(section.title())
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.preview_section = section;
-                                        cx.notify();
-                                    })),
-                            )
+                            div()
+                                .id(ElementId::Name(id.clone().into()))
+                                .role(Role::Tab)
+                                .aria_label(section.title())
+                                .aria_selected(self.preview_section == section)
+                                .accessibility_id(id)
+                                .px(px(10.0))
+                                .py(px(6.0))
+                                .text_size(px(17.0))
+                                .border_b_2()
+                                .border_color(rgb(if self.preview_section == section {
+                                    theme::palette().accent
+                                } else {
+                                    theme::palette().bg_base
+                                }))
+                                .focusable()
+                                .tab_stop(true)
+                                .keyboard_focus(|s| {
+                                    s.border_1().border_color(rgb(theme::palette().accent))
+                                })
+                                .active(|s| s.bg(rgb(theme::palette().bg_overlay)))
+                                .cursor_pointer()
+                                .child(section.title())
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.preview_section = section;
+                                    cx.notify();
+                                }))
+                                .into_any_element()
                         }),
                     ),
                 )
@@ -861,6 +856,9 @@ impl GitMasterApp {
         if self.preview_section == PreviewSection::Conflict {
             let mut panel = div()
                 .id("conflict-preview-scroll")
+                .role(Role::Group)
+                .aria_label("冲突只读预览")
+                .accessibility_id("conflict-preview-scroll")
                 .flex_1()
                 .min_h_0()
                 .overflow_y_scroll()
@@ -869,18 +867,19 @@ impl GitMasterApp {
             if let Some(rows) = snapshot.sections.get("冲突文件 · 当前工作区内容（只读）")
             {
                 panel = panel.child(
-                    self.track(
-                        "conflict-pane-current",
-                        div()
-                            .id("conflict-pane-current")
-                            .flex()
-                            .flex_col()
-                            .min_w_0()
-                            .overflow_hidden()
-                            .h(px((rows.len() as f32 * 24.0 + 12.0).min(260.0)))
-                            .flex_shrink_0()
-                            .child(super::diff_view::render(rows, false)),
-                    ),
+                    div()
+                        .id("conflict-pane-current")
+                        .role(Role::Group)
+                        .aria_label("当前工作区内容")
+                        .accessibility_id("conflict-pane-current")
+                        .flex()
+                        .flex_col()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .h(px((rows.len() as f32 * 24.0 + 12.0).min(260.0)))
+                        .flex_shrink_0()
+                        .child(super::diff_view::render(rows, false))
+                        .into_any_element(),
                 );
             }
             for (key, label) in [
@@ -896,44 +895,38 @@ impl GitMasterApp {
                 let collapsed = self.conflict_collapsed.contains(key);
                 let id = format!("conflict-side-{key}");
                 panel = panel.child(
-                    self.track(
-                        &id,
-                        div()
-                            .id(ElementId::Name(id.clone().into()))
-                            .p(px(14.0))
-                            .flex_shrink_0()
-                            .focusable()
-                            .tab_stop(true)
-                            .keyboard_focus(|s| {
-                                s.border_1().border_color(rgb(theme::palette().accent))
-                            })
-                            .active(|s| s.bg(rgb(theme::palette().bg_overlay)))
-                            .cursor_pointer()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(format!("{}  {label}", if collapsed { "▸" } else { "▾" }))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                if !this.conflict_collapsed.remove(key) {
-                                    this.conflict_collapsed.insert(key.into());
-                                }
-                                cx.notify();
-                            })),
-                    ),
+                    div()
+                        .id(ElementId::Name(id.clone().into()))
+                        .p(px(14.0))
+                        .flex_shrink_0()
+                        .focusable()
+                        .tab_stop(true)
+                        .keyboard_focus(|s| s.border_1().border_color(rgb(theme::palette().accent)))
+                        .active(|s| s.bg(rgb(theme::palette().bg_overlay)))
+                        .cursor_pointer()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(format!("{}  {label}", if collapsed { "▸" } else { "▾" }))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if !this.conflict_collapsed.remove(key) {
+                                this.conflict_collapsed.insert(key.into());
+                            }
+                            cx.notify();
+                        }))
+                        .into_any_element(),
                 );
                 if !collapsed && let Some(rows) = snapshot.sections.get(key) {
                     let pane_id = format!("conflict-pane-{key}");
                     panel = panel.child(
-                        self.track(
-                            &pane_id,
-                            div()
-                                .id(ElementId::Name(pane_id.clone().into()))
-                                .flex()
-                                .flex_col()
-                                .min_w_0()
-                                .overflow_hidden()
-                                .h(px((rows.len() as f32 * 24.0).min(150.0)))
-                                .flex_shrink_0()
-                                .child(super::diff_view::render(&rows[1..], false)),
-                        ),
+                        div()
+                            .id(ElementId::Name(pane_id.clone().into()))
+                            .flex()
+                            .flex_col()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .h(px((rows.len() as f32 * 24.0).min(150.0)))
+                            .flex_shrink_0()
+                            .child(super::diff_view::render(&rows[1..], false))
+                            .into_any_element(),
                     );
                 }
             }

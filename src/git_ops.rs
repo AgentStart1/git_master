@@ -37,8 +37,6 @@ pub fn scan_repos(parent_dir: &Path) -> Vec<RepoInfo> {
         }
     }
     repos.sort_by_cached_key(|r| r.name.to_lowercase());
-    #[cfg(feature = "test-rpc")]
-    crate::test_rpc::worker_gate::wait("GIT_MASTER_TEST_SCAN_GATE");
     repos
 }
 
@@ -238,8 +236,6 @@ pub fn init_submodule(repo_path: &Path, relative_path: &Path) -> Result<String, 
 }
 
 pub fn get_repo_detail(repo_path: &Path) -> Option<RepoDetail> {
-    #[cfg(feature = "test-rpc")]
-    crate::test_rpc::worker_gate::wait("GIT_MASTER_TEST_DETAIL_READ_GATE");
     let repo = Repository::open(repo_path).ok()?;
     let current_branch = get_branch_name(&repo);
     let branches = list_local_branches(repo_path);
@@ -357,8 +353,6 @@ pub fn get_commit_graph_page(
     branches: &[String],
     limit: usize,
 ) -> Option<(CommitGraph, bool)> {
-    #[cfg(feature = "test-rpc")]
-    crate::test_rpc::worker_gate::wait("GIT_MASTER_TEST_HISTORY_READ_GATE");
     let repo = Repository::open(&repo_info.path).ok()?;
     let (main_entries, mut has_more) = read_commit_history_page(&repo, branches, limit);
     let mut lanes = Vec::with_capacity(repo_info.submodules.len() + 1);

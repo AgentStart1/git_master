@@ -13,8 +13,6 @@ mod operation_log;
 mod preferences;
 mod preview_state;
 mod repo_actions;
-#[cfg(feature = "test-rpc")]
-mod test_rpc;
 mod ui;
 mod worktree;
 
@@ -23,18 +21,30 @@ use gpui::*;
 use std::{cell::Cell, process::ExitCode, rc::Rc};
 
 fn main() -> ExitCode {
-    #[cfg(feature = "test-rpc")]
-    if let Some(directory) = std::env::var_os("GIT_MASTER_TEST_CONFIG_DIR") {
+    let workspace = std::env::args_os().nth(1).map(std::path::PathBuf::from);
+    if let Some(path) = &workspace {
+        if !path.is_dir() {
+            eprintln!("Expected a workspace directory: {}", path.display());
+            return ExitCode::FAILURE;
+        }
+    }
+    // Git CLI and libgit2 have different config discovery. When both global
+    // and system config are disabled, keep libgit2 inside the same empty home.
+    if std::env::var("GIT_CONFIG_NOSYSTEM").as_deref() == Ok("1")
+        && let Some(config) = std::env::var_os("GIT_CONFIG_GLOBAL").map(std::path::PathBuf::from)
+        && config.file_name() == Some(std::ffi::OsStr::new(".gitconfig"))
+        && config.is_absolute()
+        && let Some(home) = config.parent()
+    {
         for level in [
             git2::ConfigLevel::System,
             git2::ConfigLevel::Global,
             git2::ConfigLevel::XDG,
             git2::ConfigLevel::ProgramData,
         ] {
-            // libgit2 does not honor Git CLI's GIT_CONFIG_GLOBAL override.
-            // Configure its process-wide paths before starting any UI or worker threads.
-            unsafe { git2::opts::set_search_path(level, std::path::Path::new(&directory)) }
-                .expect("Cannot isolate test Git configuration");
+            // SAFETY: no GUI or worker threads have started yet.
+            unsafe { git2::opts::set_search_path(level, home) }
+                .expect("Cannot configure Git search path");
         }
     }
     if let Err(error) = operation_log::append("Application started") {
@@ -56,8 +66,9 @@ fn main() -> ExitCode {
                         // The window may already have been closed before this task resumed.
                         let _ = window.update(cx, |app, _, cx| {
                             app.start_workspace_polling(cx);
-                            #[cfg(feature = "test-rpc")]
-                            start_test_runtime(app, cx);
+                            if let Some(path) = workspace {
+                                app.start_scan(path, cx);
+                            }
                         });
                     }
                     Err(error) => {
@@ -79,89 +90,13 @@ fn open_main_window(
 ) -> Task<anyhow::Result<WindowHandle<GitMasterApp>>> {
     ui::text_input::init(cx);
     // GPUI draws the first frame before the opening task completes.
-    #[cfg(feature = "test-rpc")]
-    let instrumentation = ui::confirmation::Instrumentation {
-        bounds: app.bounds_registry.clone(),
-        state: app.test_prompt.clone(),
-    };
-    #[cfg(not(feature = "test-rpc"))]
-    let instrumentation = ui::confirmation::Instrumentation::default();
     cx.set_prompt_builder(move |level, message, detail, answers, handle, window, cx| {
-        ui::confirmation::build(
-            level,
-            message,
-            detail,
-            answers,
-            handle,
-            window,
-            cx,
-            instrumentation.clone(),
-        )
+        ui::confirmation::build(level, message, detail, answers, handle, window, cx)
     });
     cx.open_window(
         ui::window_options("Git Master", size(px(1440.0), px(960.0)), cx),
         move |_, cx| cx.new(|_| app),
     )
-}
-
-#[cfg(feature = "test-rpc")]
-fn start_test_runtime(app: &mut GitMasterApp, cx: &mut Context<GitMasterApp>) {
-    let commands = app.command_queue.clone();
-    test_rpc::server::start(
-        app.tree_provider.clone(),
-        app.logs_tree_provider.clone(),
-        commands.clone(),
-    );
-    if let Ok(dir) = std::env::var("GIT_MASTER_OPEN_DIR") {
-        app.start_scan(dir.into(), cx);
-    }
-    cx.spawn(async move |entity, cx| {
-        while entity.upgrade().is_some() {
-            cx.background_executor()
-                .timer(std::time::Duration::from_millis(100))
-                .await;
-            let queue = commands.clone();
-            let pending = cx
-                .background_executor()
-                .spawn(async move {
-                    queue
-                        .lock()
-                        .ok()
-                        .map(|mut commands| commands.drain(..).collect::<Vec<_>>())
-                        .unwrap_or_default()
-                })
-                .await;
-            for command in pending {
-                let Ok(request) = entity.update(cx, |this, cx| {
-                    let refresh_worktree = matches!(&command, test_rpc::server::TestCommand::SetTab(tab) if tab == "change" || tab == "stash");
-                    let request = this.prepare_test_command(command);
-                    if refresh_worktree {
-                        this.run_worktree(worktree::Action::Refresh, cx);
-                    }
-                    cx.notify();
-                    request
-                }) else {
-                    return;
-                };
-                if let Some(request) = request {
-                    let result = cx
-                        .background_executor()
-                        .spawn(async move { request.load() })
-                        .await;
-                    if entity
-                        .update(cx, |this, cx| {
-                            this.apply_test_detail(result);
-                            cx.notify();
-                        })
-                        .is_err()
-                    {
-                        return;
-                    }
-                }
-            }
-        }
-    })
-    .detach();
 }
 
 #[cfg(test)]

@@ -68,25 +68,10 @@ impl GitMasterApp {
             return;
         };
         let parent = cx.weak_entity();
-        #[cfg(feature = "test-rpc")]
-        let provider = self.logs_tree_provider.clone();
-        #[cfg(feature = "test-rpc")]
-        if let Ok(mut tree) = provider.lock() {
-            *tree = None;
-        }
         let options =
             crate::ui::window_options("Git Master · 操作日志", size(px(1440.0), px(1024.0)), cx);
         let opening = cx.open_window(options, move |window, cx| {
-            cx.new(|cx| {
-                LogsWindow::new(
-                    window.window_handle().window_id(),
-                    parent,
-                    generation,
-                    #[cfg(feature = "test-rpc")]
-                    provider,
-                    cx,
-                )
-            })
+            cx.new(|cx| LogsWindow::new(window.window_handle().window_id(), parent, generation, cx))
         });
         // Once GPUI has created the window, dropping the task no longer closes it.
         // Finish the handoff even if the parent was released in the meantime.
@@ -123,11 +108,8 @@ impl LogsWindow {
         id: WindowId,
         parent: WeakEntity<GitMasterApp>,
         generation: u64,
-        #[cfg(feature = "test-rpc")] provider: crate::test_rpc::server::ViewTreeProvider,
         cx: &mut Context<Self>,
     ) -> Self {
-        #[cfg(feature = "test-rpc")]
-        let publication_owner = (parent.clone(), generation);
         let view = cx.weak_entity();
         let close_subscription = cx.on_window_closed(move |cx, closed| {
             if closed != id {
@@ -142,10 +124,6 @@ impl LogsWindow {
             });
             let _ = parent.update(cx, |app, cx| {
                 if app.log_window.close(generation) {
-                    #[cfg(feature = "test-rpc")]
-                    if let Ok(mut tree) = app.logs_tree_provider.lock() {
-                        *tree = None;
-                    }
                     cx.notify();
                 }
             });
@@ -169,20 +147,8 @@ impl LogsWindow {
             close_subscription: Some(close_subscription),
             file_prompt_task: None,
             poll_task: None,
-            #[cfg(feature = "test-rpc")]
-            poll_ticks: 0,
-            #[cfg(feature = "test-rpc")]
-            active_read_manual: false,
             revision: 0,
             task: None,
-            #[cfg(feature = "test-rpc")]
-            bounds_registry: Default::default(),
-            #[cfg(feature = "test-rpc")]
-            tree_provider: provider,
-            #[cfg(feature = "test-rpc")]
-            view_revision: 0,
-            #[cfg(feature = "test-rpc")]
-            publication_owner,
         }
     }
 
@@ -196,11 +162,6 @@ impl LogsWindow {
                     .await;
                 if entity
                     .update(cx, |this, cx| {
-                        #[cfg(feature = "test-rpc")]
-                        {
-                            this.poll_ticks += 1;
-                            cx.notify();
-                        }
                         this.refresh(false, cx);
                     })
                     .is_err()

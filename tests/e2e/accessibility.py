@@ -1,0 +1,179 @@
+"""Live desktop accessibility clients. Resolve from the process on every observation."""
+from dataclasses import dataclass
+import sys
+
+
+@dataclass
+class Control:
+    role: str
+    name: str
+    bounds: tuple[int, int, int, int]
+    focused: bool
+    native: object
+    parent: object = None
+
+    def focus(self):
+        if sys.platform == "win32":
+            self.native.element_info.element.SetFocus()
+        else:
+            assert self.native.queryComponent().grabFocus()
+
+    def invoke(self):
+        if sys.platform == "win32":
+            self.native.iface_invoke.Invoke()
+        else:
+            actions = self.native.queryAction()
+            for index in range(actions.nActions):
+                if actions.getName(index).lower() in ("click", "press", "activate"):
+                    assert actions.doAction(index)
+                    return
+            raise AssertionError(f"No activation action on {self.name}")
+
+
+def controls(pid, title):
+    if sys.platform == "win32":
+        from pywinauto import Desktop
+        from comtypes import COMError
+        try:
+            windows = Desktop(backend="uia").windows(process=pid, title=title)
+            for window in windows:
+                if window.window_text() != title:
+                    continue
+                stack = [(item, None) for item in reversed(window.children())]
+                while stack:
+                    item, parent = stack.pop()
+                    stack.extend((child, item) for child in reversed(item.children()))
+                    info = item.element_info
+                    rect = info.rectangle
+                    yield Control(info.control_type, info.name,
+                                  (rect.left, rect.top, rect.width(), rect.height()),
+                                  bool(info.element.CurrentHasKeyboardFocus), item, parent)
+        except COMError as error:
+            raise OSError("UIA element changed while reading") from error
+    else:
+        import pyatspi
+        from gi.repository import GLib
+        try:
+            for app in pyatspi.Registry.getDesktop(0):
+                if app is None or app.get_process_id() != pid:
+                    continue
+                for window in app:
+                    if window is None or window.name != title:
+                        continue
+                    stack = [(item, None) for item in window]
+                    while stack:
+                        item, parent = stack.pop()
+                        if item is None or item.getState().contains(pyatspi.STATE_DEFUNCT):
+                            continue
+                        stack.extend((child, item) for child in item)
+                        if "Component" not in item.get_interfaces():
+                            continue
+                        rect = item.queryComponent().getExtents(pyatspi.DESKTOP_COORDS)
+                        yield Control(item.getRoleName(), item.name,
+                                      (rect.x, rect.y, rect.width, rect.height),
+                                      item.getState().contains(pyatspi.STATE_FOCUSED), item, parent)
+        except GLib.Error as error:
+            raise OSError("AT-SPI element changed while reading") from error
+
+
+def snapshot(pid, title):
+    """Read one window without activating it or reusing a previous frame."""
+    import re
+    is_main = title == "Git Master"
+    state = {}
+    root = {"id": "root" if is_main else "logs-root", "children": [], "state": state}
+    by_id = {}
+    containers = {}
+    for control in controls(pid, title):
+        native = control.native
+        if sys.platform == "win32":
+            info = native.element_info
+            key = info.automation_id or ""
+            description = info.element.CurrentHelpText or info.element.GetCurrentPropertyValue(30159) or ""
+            selected = info.element.GetCurrentPropertyValue(30079) is True
+        else:
+            key = native.get_accessible_id()
+            description = native.description or ""
+            import pyatspi
+            selected = native.getState().contains(pyatspi.STATE_SELECTED)
+        x, y, width, height = control.bounds
+        container = containers.get(control.parent, root)
+        if not key and not control.name:
+            containers[native] = container
+            continue
+        node = {"id": key, "text": control.name or "", "node_type": control.role,
+                "interactive": control.role.lower() in {"button", "push button", "tabitem", "page tab", "menuitem", "menu item", "listitem", "list item", "edit", "entry", "text"},
+                "description": description, "focused": control.focused, "selected": selected,
+                "bounds": dict(x=x, y=y, width=width, height=height) if min(width, height) > 0 else None}
+        if description == "当前不可用":
+            node["interactive"] = False
+        if key == "logs-content":
+            if sys.platform == "win32":
+                node["text"] = info.element.GetCurrentPropertyValue(30045) or ""
+            elif "Text" in native.get_interfaces():
+                node["text"] = native.queryText().getText(0, -1)
+        if key == "status-message":
+            match = re.fullmatch(r"(进行中|空闲) · 通知 (\d+) · (.*)", control.name)
+            if match:
+                summary = match[3]
+                state.update(status_revision=int(match[2]), busy=match[1] == "进行中",
+                             scanning=summary.startswith("Scanning workspace"),
+                             loading_detail=summary.startswith("正在读取仓库"),
+                             worktree_loading=summary.startswith("正在读取变更"))
+                node["text"] = description or summary
+                root["children"].append(dict(node, id="status-summary", text=summary))
+        elif key.startswith("tab-") and selected:
+            state["tab"] = key[4:]
+        elif re.fullmatch(r"repo-\d+(-submodule-\d+)?", key) and selected:
+            state["path"] = None if control.name.endswith("· 未初始化") else description
+        elif key.startswith("change-diff-"):
+            node["state"] = dict(index=int(key.split("-")[-1]), path=control.name.partition(" ")[2])
+        elif key.startswith("diff-row-"):
+            kind = description.split(" ")[0]
+            node["node_type"] = {"新增": "diff-added", "删除": "diff-removed",
+                                 "分区": "diff-section"}.get(kind, "diff-line")
+            number = re.search(r"第(\d+)行", description)
+            if number:
+                field = "new_line" if kind == "新增" else "old_line"
+                node["state"] = {field: int(number[1]), "highlights": description.split(" · 变更 ")[1:]}
+        elif key.startswith("commit-node-"):
+            node["node_type"] = "commit-node"
+        if key:
+            by_id[key] = node
+        container.setdefault("children", []).append(node)
+        containers[native] = node
+    if not root["children"]:
+        return None
+    if is_main and "status-message" not in by_id:
+        return None
+    if not is_main and "logs-content" in by_id:
+        panel = by_id["logs-content"]
+        viewport = by_id.get("logs-viewport", {}).get("bounds")
+        rows = sorted((v for k, v in by_id.items() if k.startswith("logs-row-") and v["bounds"]),
+                      key=lambda item: item["bounds"]["y"])
+        if viewport:
+            top = viewport["y"]
+            bottom = top + viewport["height"]
+            anchors = set()
+            for row in rows:
+                bounds = row["bounds"]
+                y, end = bounds["y"], bounds["y"] + bounds["height"]
+                index = int(row["id"].split("-")[-1])
+                if row["description"] == "日志末尾":
+                    root["children"].append(dict(row, id="logs-end"))
+                for name, visible in (("logs-top-row", end > top and y < bottom),
+                                      ("logs-visible-anchor", y >= top and end <= bottom)):
+                    if visible and name not in anchors:
+                        anchors.add(name)
+                        root["children"].append(dict(row, id=name, state={"index": index}))
+        error = by_id.get("logs-status", {}).get("text", "")
+        if "Cannot read" in error:
+            root["children"].append(dict(by_id["logs-status"], id="logs-refresh-error"))
+        path = by_id.get("logs-select", {}).get("description")
+        root["children"].append({"id": "logs-panel", "state": {
+            "pending": panel["description"] == "有待显示的更新",
+            "refresh_error": error if "Cannot read" in error else None,
+            "truncated": "logs-truncated" in by_id,
+            "path": path, "phase": "ready" if path else "loading",
+            "following": "暂停跟随" in [v["text"] for v in by_id.values()]}})
+    return root

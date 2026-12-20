@@ -583,6 +583,11 @@ impl Render for TextInput {
             .id("text-input")
             .track_focus(&self.focus_handle(cx))
             .role(Role::TextInput)
+            .accessibility_id(if self.placeholder.starts_with("搜索仓库") {
+                "repo-search"
+            } else {
+                "branch-search"
+            })
             .aria_label(self.placeholder.clone())
             .aria_value(self.content.clone())
             .tab_stop(true)

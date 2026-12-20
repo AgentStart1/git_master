@@ -164,85 +164,83 @@ impl GitMasterApp {
                 .into_iter()
                 .flatten()
                 .filter(|label| label.as_str() != "HEAD");
-            self.track(
-                &format!("log-commit-{}", entry.full_hash),
-                div()
-                    .id(ElementId::Name(
-                        format!("log-commit-{}", entry.full_hash).into(),
-                    ))
-                    .role(Role::Button)
-                    .aria_label(format!(
-                        "{} {} {} {}",
-                        entry.hash, entry.message, entry.author, entry.date
-                    ))
-                    .aria_selected(selected)
-                    .accessibility_id(format!("log-commit-{}", entry.full_hash))
-                    .focusable()
-                    .tab_stop(true)
-                    .cursor_pointer()
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.open_commit_details(path.clone(), hash.clone(), cx)
-                    }))
-                    .h(px(ROW_HEIGHT))
-                    .flex_shrink_0()
-                    .flex()
-                    .flex_row()
-                    .border_b_1()
-                    .border_color(rgb(theme::palette().border))
-                    .child(div().w(px(width)).h_full().flex_shrink_0())
-                    .items_center()
-                    .bg(rgb(if selected {
-                        theme::palette().accent_soft
-                    } else {
-                        theme::palette().bg_base
-                    }))
-                    .hover(|style| style.bg(rgb(theme::palette().bg_elevated)))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(8.0))
-                            .flex_1()
-                            .min_w(px(0.0))
-                            .pr(px(12.0))
-                            .child(
-                                div()
-                                    .id(ElementId::Name(
-                                        format!("log-message-{}", entry.full_hash).into(),
-                                    ))
-                                    .text_size(px(17.0))
-                                    .min_w(px(0.0))
-                                    .overflow_hidden()
-                                    .whitespace_nowrap()
-                                    .text_ellipsis()
-                                    .tooltip(super::tooltip::text(entry.message.clone()))
-                                    .child(entry.message.clone()),
-                            )
-                            .children(labels.take(1).map(|label| {
-                                div()
-                                    .id(ElementId::Name(
-                                        format!("log-label-{}-{label}", entry.full_hash).into(),
-                                    ))
-                                    .flex_shrink_0()
-                                    .px(px(5.0))
-                                    .py(px(1.0))
-                                    .rounded(px(3.0))
-                                    .border_1()
-                                    .border_color(rgb(theme::palette().accent))
-                                    .max_w(px(175.0))
-                                    .overflow_hidden()
-                                    .whitespace_nowrap()
-                                    .text_ellipsis()
-                                    .tooltip(super::tooltip::text(label.clone()))
-                                    .text_size(px(15.0))
-                                    .text_color(rgb(theme::palette().accent))
-                                    .child(label.clone())
-                            })),
-                    )
-                    .child(table_cell(&entry.author, 104.0))
-                    .child(table_cell(&entry.hash, 90.0))
-                    .child(table_cell(&relative_date(&entry.date), 90.0)),
-            )
+            div()
+                .id(ElementId::Name(
+                    format!("log-commit-{}", entry.full_hash).into(),
+                ))
+                .role(Role::Button)
+                .aria_label(format!(
+                    "{} {} {} {}",
+                    entry.hash, entry.message, entry.author, entry.date
+                ))
+                .aria_selected(selected)
+                .accessibility_id(format!("log-commit-{}", entry.full_hash))
+                .focusable()
+                .tab_stop(true)
+                .cursor_pointer()
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.open_commit_details(path.clone(), hash.clone(), cx)
+                }))
+                .h(px(ROW_HEIGHT))
+                .flex_shrink_0()
+                .flex()
+                .flex_row()
+                .border_b_1()
+                .border_color(rgb(theme::palette().border))
+                .child(div().w(px(width)).h_full().flex_shrink_0())
+                .items_center()
+                .bg(rgb(if selected {
+                    theme::palette().accent_soft
+                } else {
+                    theme::palette().bg_base
+                }))
+                .hover(|style| style.bg(rgb(theme::palette().bg_elevated)))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.0))
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .pr(px(12.0))
+                        .child(
+                            div()
+                                .id(ElementId::Name(
+                                    format!("log-message-{}", entry.full_hash).into(),
+                                ))
+                                .text_size(px(17.0))
+                                .min_w(px(0.0))
+                                .overflow_hidden()
+                                .whitespace_nowrap()
+                                .text_ellipsis()
+                                .tooltip(super::tooltip::text(entry.message.clone()))
+                                .child(entry.message.clone()),
+                        )
+                        .children(labels.take(1).map(|label| {
+                            div()
+                                .id(ElementId::Name(
+                                    format!("log-label-{}-{label}", entry.full_hash).into(),
+                                ))
+                                .flex_shrink_0()
+                                .px(px(5.0))
+                                .py(px(1.0))
+                                .rounded(px(3.0))
+                                .border_1()
+                                .border_color(rgb(theme::palette().accent))
+                                .max_w(px(175.0))
+                                .overflow_hidden()
+                                .whitespace_nowrap()
+                                .text_ellipsis()
+                                .tooltip(super::tooltip::text(label.clone()))
+                                .text_size(px(15.0))
+                                .text_color(rgb(theme::palette().accent))
+                                .child(label.clone())
+                        })),
+                )
+                .child(table_cell(&entry.author, 104.0))
+                .child(table_cell(&entry.hash, 90.0))
+                .child(table_cell(&relative_date(&entry.date), 90.0))
+                .into_any_element()
         });
         div()
             .flex()
@@ -268,7 +266,7 @@ impl GitMasterApp {
                     .id("log-scroll")
                     .role(Role::List)
                     .aria_label("提交历史")
-                    .accessibility_id("log-scroll")
+                    .accessibility_id("log-list")
                     .flex_1()
                     .min_h(px(0.0))
                     .overflow_y_scroll()

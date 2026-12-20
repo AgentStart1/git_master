@@ -4,6 +4,7 @@ import copy
 import uuid
 import sys
 import pytest
+from accessibility import snapshot
 from driver import find, text, make_repo, git, wait_for, assert_copied_text
 from test_task_status import screenshot
 
@@ -15,7 +16,7 @@ def open_logs(app):
     logs.window = None
     logs.window_title = "Git Master · 操作日志"
     def tree():
-        value = app.rpc("get_logs_view_tree")
+        value = snapshot(app.proc.pid, "Git Master · 操作日志")
         logs.last_tree = value
         return value
     logs.tree = tree
@@ -25,7 +26,7 @@ def open_logs(app):
 
 
 def closed(app):
-    return app.wait(lambda _: app.rpc("get_logs_view_tree") is None, "log window closed")
+    return app.wait(lambda _: snapshot(app.proc.pid, "Git Master · 操作日志") is None, "log window closed")
 
 
 def ready(app, contains):
@@ -133,12 +134,13 @@ def settled_paused_scroll(logs, *, position=anchor):
         if log_state(tree)["following"] or end_visible(tree):
             return False
         current = position(tree)
-        ticks = log_state(tree)["poll_ticks"]
+        import time
+        ticks = time.monotonic()
         if candidate != current:
             candidate, since = current, ticks
         # X11 emits one native event per notch. The first paused paint may
         # precede the rest of the batch. Establish the baseline before changing
-        # files/releasing reads, across two real timer-driven painted frames.
+        # files/releasing reads, across two poll intervals with repeated native observations.
         return ticks >= since + 2
     return logs.wait(settled, "native wheel batch settled before log update")
 
@@ -231,10 +233,10 @@ def test_logs_auto_refresh_follow_pause_and_resume(app_factory, isolated_git):
     tree = scroll_up_and_pause(logs, 20)
     original = find(tree, "logs-content")["text"]
     original_anchor = anchor(tree)
-    completed = log_state(tree)["completed_reads"]
+    assert not log_state(tree)["pending"]
     next_marker = "PAUSED_APPEND_" + uuid.uuid4().hex
     append_lines(path, next_marker + "\n")
-    tree = logs.wait(lambda t: log_state(t)["pending"] and log_state(t)["completed_reads"] > completed, "new logs read while follow paused")
+    tree = logs.wait(lambda t: log_state(t)["pending"], "new logs read while follow paused")
     assert find(tree, "logs-content")["text"] == original
     assert_same_anchor(tree, original_anchor)
     screenshot(logs, "logs-follow-paused.png")
@@ -265,9 +267,9 @@ def test_paused_logs_keep_position_when_bounded_tail_rolls(app_factory, isolated
     tree = scroll_up_and_pause(logs, 30)
     original = find(tree, "logs-content")["text"]
     original_anchor = anchor(tree)
-    completed = log_state(tree)["completed_reads"]
+    assert not log_state(tree)["pending"]
     append_lines(path, "".join(f"ROLLED_{prefix}_{i}\n" for i in range(2200)))
-    tree = logs.wait(lambda t: log_state(t)["pending"] and log_state(t)["completed_reads"] > completed, "rolled tail buffered")
+    tree = logs.wait(lambda t: log_state(t)["pending"], "rolled tail buffered")
     assert find(tree, "logs-content")["text"] == original
     assert_same_anchor(tree, original_anchor)
     logs.click("logs-follow")

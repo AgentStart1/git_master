@@ -175,38 +175,23 @@ fn removing_selected_repository_cancels_pending_detail_and_worktree() {
     assert!(!app.owns_detail_request(&request));
 }
 
-#[cfg(feature = "test-rpc")]
 #[::core::prelude::v1::test]
-fn test_rpc_selection_prepares_background_detail_work() {
-    let mut app = GitMasterApp::new();
-    app.repos = vec![repo("repo", "/repos/repo", Vec::new())];
-
-    let request = app.prepare_test_command(crate::test_rpc::server::TestCommand::SelectRepo(0));
-
-    assert!(request.is_some());
-    assert!(app.loading_detail);
-    assert_eq!(app.selected, Some(RepoSelection::Repo(0)));
-}
-
-#[cfg(feature = "test-rpc")]
-#[::core::prelude::v1::test]
-fn test_rpc_submodule_canvas_uses_the_selected_submodule_path() {
+fn selection_prepares_background_detail_work() {
     let mut app = GitMasterApp::new();
     app.repos = vec![repo(
         "repo",
         "/repos/repo",
         vec![submodule("lib", "/repos/repo/lib", "lib")],
     )];
-
-    let request = app
-        .prepare_test_command(crate::test_rpc::server::TestCommand::SelectSubmodule {
-            repo_index: 0,
-            submodule_index: 0,
-        })
-        .unwrap();
-
-    assert_eq!(request.graph_path, Some(PathBuf::from("/repos/repo/lib")));
+    app.begin_select(0);
+    let request = app.begin_detail_request(PathBuf::from("/repos/repo"));
+    assert!(app.loading_detail && app.owns_detail_request(&request));
+    assert_eq!(app.selected, Some(RepoSelection::Repo(0)));
+    app.begin_select_submodule(0, 0, "lib".into());
+    assert!(!app.owns_detail_request(&request));
+    assert_eq!(app.selected_path(), Some(PathBuf::from("/repos/repo/lib")));
 }
+
 #[::core::prelude::v1::test]
 fn navigation_invalidates_read_ownership_even_after_returning_to_same_repo() {
     let mut app = GitMasterApp::new();

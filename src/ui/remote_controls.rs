@@ -61,7 +61,7 @@ impl GitMasterApp {
                     let reset_id = format!("log-remote-{}-reset", remote.name);
                     let fetch_disabled = self.busy;
                     let fetch = div()
-                        .id(ElementId::Name(fetch_id.clone().into())).role(Role::Button).aria_label(format!("Fetch {}",remote.name)).aria_description(if fetch_disabled {"当前不可用"}else{""})
+                        .id(ElementId::Name(fetch_id.clone().into())).accessibility_id(fetch_id.clone()).role(Role::Button).aria_label(format!("Fetch {}",remote.name)).aria_description(if fetch_disabled {"当前不可用"}else{""})
                         .px(px(20.0))
                         .py(px(6.0))
                         .rounded(px(3.0))
@@ -105,7 +105,7 @@ impl GitMasterApp {
                         "存在进行中的 Git 操作，请先处理并刷新"
                     };
                     let pull = div()
-                        .id(ElementId::Name(pull_id.clone().into())).role(Role::Button).aria_label(format!("Pull {}",remote.name)).aria_description(if write_disabled {"当前不可用"}else{""})
+                        .id(ElementId::Name(pull_id.clone().into())).accessibility_id(pull_id.clone()).role(Role::Button).aria_label(format!("Pull {}",remote.name)).aria_description(if write_disabled {"当前不可用"}else{""})
                         .opacity(if write_disabled { 0.45 } else { 1.0 })
                         .when(write_disabled, |s| s.tooltip(super::tooltip::text(reason)))
                         .px(px(20.0))
@@ -144,7 +144,7 @@ impl GitMasterApp {
                         }));
                     let remote_name = remote.name.clone();
                     let push = div()
-                        .id(ElementId::Name(push_id.clone().into())).role(Role::Button).aria_label(format!("Push {}",remote.name)).aria_description(if write_disabled {"当前不可用"}else{""})
+                        .id(ElementId::Name(push_id.clone().into())).accessibility_id(push_id.clone()).role(Role::Button).aria_label(format!("Push {}",remote.name)).aria_description(if write_disabled {"当前不可用"}else{""})
                         .opacity(if write_disabled { 0.45 } else { 1.0 })
                         .when(write_disabled, |s| s.tooltip(super::tooltip::text(reason)))
                         .px(px(20.0))
@@ -183,7 +183,7 @@ impl GitMasterApp {
                         }));
                     let remote_name = remote.name.clone();
                     let reset = div()
-                        .id(ElementId::Name(reset_id.clone().into())).role(Role::Button).aria_label(format!("Reset {}",remote.name)).aria_description(if write_disabled {"当前不可用"}else{""})
+                        .id(ElementId::Name(reset_id.clone().into())).accessibility_id(reset_id.clone()).role(Role::Button).aria_label(format!("Reset {}",remote.name)).aria_description(if write_disabled {"当前不可用"}else{""})
                         .opacity(if write_disabled { 0.45 } else { 1.0 })
                         .px(px(20.0))
                         .py(px(6.0))
@@ -243,10 +243,8 @@ impl GitMasterApp {
                         div()
                             .relative()
                             .child(
-                                self.track(
-                                    &more_id,
-                                    div()
-                                        .id(ElementId::Name(more_id.clone().into()))
+                                div()
+                                        .id(ElementId::Name(more_id.clone().into())).role(Role::Button).aria_label(format!("{} 更多操作",remote.name)).aria_expanded(is_open).accessibility_id(more_id.clone())
                                         .track_focus(&popup.focus)
                                         .px(px(6.0))
                                         .py(px(6.0))
@@ -265,8 +263,7 @@ impl GitMasterApp {
                                                 Some(menu_name.clone())
                                             };
                                             cx.notify();
-                                        })),
-                                ),
+                                        })).into_any_element(),
                             )
                             .children(is_open.then(|| {
                                 deferred(
@@ -288,9 +285,7 @@ impl GitMasterApp {
                                             .flex_col()
                                             .gap(px(8.0))
                                             .child(
-                                                self.track(
-                                                    &format!("remote-copy-{}", remote.name),
-                                                    div()
+                                                div()
                                                         .id(ElementId::Name(
                                                             format!("remote-copy-{}", remote.name)
                                                                 .into(),
@@ -327,13 +322,10 @@ impl GitMasterApp {
                                                                     ),
                                                                 )
                                                             },
-                                                        )),
-                                                ),
+                                                        )).into_any_element(),
                                             )
                                             .child(
-                                                self.track(
-                                                    &format!("remote-refresh-{}", remote.name),
-                                                    div()
+                                                div()
                                                         .id(ElementId::Name(
                                                             format!(
                                                                 "remote-refresh-{}",
@@ -371,10 +363,9 @@ impl GitMasterApp {
                                                                 }
                                                                 cx.notify();
                                                             },
-                                                        )),
-                                                ),
+                                                        )).into_any_element(),
                                             )
-                                            .child(self.track(&reset_id, reset)),
+                                            .child(reset.into_any_element()),
                                     ),
                                 )
                             })),
@@ -397,10 +388,8 @@ impl GitMasterApp {
                                 div()
                                     .relative()
                                     .child(
-                                        self.track(
-                                            "remote-picker",
-                                            div()
-                                                .id("remote-picker")
+                                        div()
+                                                .id("remote-picker").role(Role::Button).aria_label(format!("远程仓库 {}",remote.name)).accessibility_id("remote-picker")
                                                 .track_focus(&picker_popup.focus)
                                                 .flex()
                                                 .items_center()
@@ -421,8 +410,7 @@ impl GitMasterApp {
                                                     this.remote_picker_open =
                                                         !this.remote_picker_open;
                                                     cx.notify();
-                                                })),
-                                        ),
+                                                })).into_any_element(),
                                     )
                                     .children(self.remote_picker_open.then(|| {
                                         deferred(
@@ -444,10 +432,8 @@ impl GitMasterApp {
                                                             let name = remote.name.clone();
                                                             let id =
                                                                 format!("remote-select-{name}");
-                                                            self.track(
-                                                    &id,
-                                                    div()
-                                                        .id(ElementId::Name(id.clone().into()))
+                                                            div()
+                                                        .id(ElementId::Name(id.clone().into())).role(Role::MenuItem).aria_label(name.clone()).accessibility_id(id.clone())
                                                         .px(px(10.0))
                                                         .py(px(8.0))
                                                         .focusable()
@@ -471,8 +457,7 @@ impl GitMasterApp {
                                                                 this.remote_menu = None;
                                                                 cx.notify();
                                                             },
-                                                        )),
-                                                )
+                                                        )).into_any_element()
                                                         },
                                                     )),
                                             ),
@@ -482,9 +467,9 @@ impl GitMasterApp {
                             ),
                         )
                         .child(div().flex_1())
-                        .child(self.track(&fetch_id, fetch))
-                        .child(self.track(&pull_id, pull))
-                        .child(self.track(&push_id, push))
+                        .child(fetch.into_any_element())
+                        .child(pull.into_any_element())
+                        .child(push.into_any_element())
                         .child(more)
                         .into_any_element()
                 })

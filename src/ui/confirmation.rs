@@ -1,6 +1,5 @@
 use super::{icons::icon, theme};
 use gpui::*;
-use std::{cell::RefCell, rc::Rc};
 
 #[derive(Clone)]
 pub struct Description {
@@ -8,14 +7,6 @@ pub struct Description {
     pub detail: String,
     pub answers: Vec<String>,
 }
-pub type PromptState = Rc<RefCell<Option<Description>>>;
-#[derive(Clone, Default)]
-pub struct Instrumentation {
-    #[cfg(feature = "test-rpc")]
-    pub bounds: crate::test_rpc::tracked::BoundsRegistry,
-    pub state: PromptState,
-}
-
 /// Structured content crosses GPUI's string-based prompt boundary without losing field identity.
 pub fn details(
     icon: &str,
@@ -29,7 +20,6 @@ pub fn details(
 
 struct Confirmation {
     description: Description,
-    instrumentation: Instrumentation,
     focus: FocusHandle,
     selected: usize,
     critical: bool,
@@ -43,17 +33,14 @@ pub fn build(
     handle: PromptHandle,
     window: &mut Window,
     cx: &mut App,
-    instrumentation: Instrumentation,
 ) -> RenderablePromptHandle {
     let description = Description {
         message: message.into(),
         detail: detail.unwrap_or_default().into(),
         answers: answers.iter().map(|a| a.label().to_string()).collect(),
     };
-    *instrumentation.state.borrow_mut() = Some(description.clone());
     let view = cx.new(|cx| Confirmation {
         description,
-        instrumentation,
         focus: cx.focus_handle(),
         selected: 0,
         critical: matches!(level, PromptLevel::Critical),
@@ -68,7 +55,6 @@ impl Focusable for Confirmation {
 }
 impl Confirmation {
     fn answer(&mut self, index: usize, cx: &mut Context<Self>) {
-        *self.instrumentation.state.borrow_mut() = None;
         cx.emit(PromptResponse(index));
         cx.notify();
     }
@@ -228,7 +214,7 @@ impl Render for Confirmation {
             .iter()
             .enumerate()
             .map(|(index, label)| {
-                let id = format!("test-prompt-answer-{index}");
+                let id = format!("confirmation-answer-{index}");
                 let primary = index > 0;
                 let danger = primary
                     && self.critical
@@ -283,14 +269,7 @@ impl Render for Confirmation {
                     })
                     .child(label.clone())
                     .on_click(cx.listener(move |this, _, _, cx| this.answer(index, cx)));
-                #[cfg(feature = "test-rpc")]
-                {
-                    crate::test_rpc::tracked::tracked(&id, button, &self.instrumentation.bounds)
-                }
-                #[cfg(not(feature = "test-rpc"))]
-                {
-                    button.into_any_element()
-                }
+                button.into_any_element()
             })
             .collect::<Vec<_>>();
         div()
@@ -307,6 +286,7 @@ impl Render for Confirmation {
                     .id("confirmation")
                     .track_focus(&self.focus)
                     .role(Role::AlertDialog)
+                    .accessibility_id("confirmation")
                     .aria_label(self.description.message.clone())
                     .w(px(width.min(viewport_width - 40.0)))
                     .p(px(24.0))

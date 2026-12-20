@@ -4,7 +4,7 @@ import ctypes
 import json
 import os
 from pathlib import Path
-import socket
+from accessibility import snapshot
 import subprocess
 import sys
 import time
@@ -25,7 +25,7 @@ def text(tree):
 
 
 def status(tree):
-    return text(find(tree, "status-message") or {})
+    return (find(tree, "status-message") or {}).get("text", "")
 
 
 def wait_for(predicate, *, timeout=15, description="condition"):
@@ -47,47 +47,33 @@ class App:
         self.artifacts = artifacts
         artifacts.mkdir(parents=True, exist_ok=True)
         self.output = (artifacts / "app.log").open("wb")
-        with socket.socket() as reserve:
-            reserve.bind(("127.0.0.1", 0))
-            self.port = reserve.getsockname()[1]
+        self.window_title = "Git Master"
         config_dir = (artifacts / "git-config").resolve()
         config_dir.mkdir(exist_ok=True)
-        self.proc = subprocess.Popen([str(binary)], env={**env, "GIT_MASTER_OPEN_DIR": str(workspace),
-            "GIT_MASTER_RPC_PORT": str(self.port),
-            "GIT_MASTER_TEST_CONFIG_DIR": str(config_dir),
+        config = config_dir / ".gitconfig"
+        config.touch()
+        self.proc = subprocess.Popen([str(binary), str(workspace)], env={**env,
+            "GIT_CONFIG_GLOBAL": str(config), "GIT_CONFIG_NOSYSTEM": "1",
+            "APPDATA": str(config_dir), "XDG_CONFIG_HOME": str(config_dir),
             "LOCALAPPDATA": str((artifacts / "state").resolve())},
             stdout=self.output, stderr=subprocess.STDOUT)
         self.last_tree = None
         self.window = None
-        self.rpc_id = 0
         try:
-            wait_for(lambda: self.tree(), description="application RPC/frame")
+            wait_for(lambda: self.tree(), description="application accessibility tree")
             # Xvfb has no window manager to focus new windows. GPUI can keep an
             # unfocused window idle, so focus before waiting for painted controls.
             self.window_geometry()
             if wait_scan:
-                self.wait(lambda tree: str(workspace) in text(tree) and not tree["state"]["scanning"], "workspace scan")
+                self.wait(lambda tree: (find(tree, "workspace-menu") or {}).get("text") == workspace.name and not tree["state"]["scanning"], "workspace scan")
         except BaseException:
             self.save_failure()
             self.close()
             raise
 
-    def rpc(self, method, params=None):
-        self.rpc_id += 1
-        with socket.create_connection(("127.0.0.1", self.port), timeout=2) as connection:
-            connection.settimeout(4)
-            with connection.makefile("rwb") as channel:
-                channel.write((json.dumps({"jsonrpc": "2.0", "id": self.rpc_id,
-                    "method": method, "params": params or {}}) + "\n").encode())
-                channel.flush()
-                response = json.loads(channel.readline())
-        assert response.get("id") == self.rpc_id, response
-        assert "error" not in response, response
-        return response.get("result")
-
     def tree(self):
         assert self.proc.poll() is None, f"Application exited {self.proc.returncode}; see {self.artifacts / 'app.log'}"
-        tree = self.rpc("get_view_tree")
+        tree = snapshot(self.proc.pid, self.window_title)
         if tree:
             self.last_tree = tree
         return tree
@@ -182,18 +168,17 @@ class App:
             return tuple(int(values[key]) for key in ("X", "Y", "WIDTH", "HEIGHT"))
         raise AssertionError("Desktop input currently supports Windows and Linux/X11")
 
-    def point(self, node_id, fraction=(0.5, 0.5)):
+    def point(self, node_id, fraction=(0.5, 0.5), *, scroll=False):
         # Importing on Windows sets process DPI awareness before translating coordinates.
         import pyautogui
         pyautogui.PAUSE = 0.05
-        tree = self.wait(lambda tree: (node := find(tree, node_id)) and node.get("interactive") and node.get("bounds"), f"clickable {node_id}")
+        tree = self.wait(lambda tree: (node := find(tree, node_id)) and (scroll or node.get("interactive")) and node.get("bounds"), f"clickable {node_id}")
         bounds = find(tree, node_id)["bounds"]
         x, y, width, height = self.window_geometry()
-        root = (find(tree, "root") or find(tree, "logs-root"))["bounds"]
-        scale_x, scale_y = width / root["width"], height / root["height"]
-        local_x, local_y = bounds["x"] + bounds["width"] * fraction[0], bounds["y"] + bounds["height"] * fraction[1]
-        assert 0 < local_x < root["width"] and 0 < local_y < root["height"], f"{node_id} outside viewport"
-        return round(x + local_x * scale_x), round(y + local_y * scale_y)
+        local_x = bounds["x"] + bounds["width"] * fraction[0]
+        local_y = bounds["y"] + bounds["height"] * fraction[1]
+        assert x <= local_x < x + width and y <= local_y < y + height, f"{node_id} outside viewport"
+        return round(local_x), round(local_y)
 
     def click(self, node_id, *, button="left", await_operation=True):
         import pyautogui
@@ -247,7 +232,7 @@ class App:
 
     def scroll(self, node_id, steps):
         import pyautogui
-        pyautogui.moveTo(*self.point(node_id, (0.9, 0.7)))
+        pyautogui.moveTo(*self.point(node_id, (0.9, 0.7), scroll=True))
         # PyAutoGUI 0.9.54 forwards raw wheel units on Windows; one notch is 120.
         pyautogui.scroll(steps * 120 if sys.platform == "win32" else steps)
 
@@ -267,12 +252,12 @@ class App:
         self.click(f"change-{action}-{entry['index']}")
 
     def prompt(self, accept, *, await_operation=True):
-        tree = self.wait(lambda tree: find(tree, "test-prompt"), "confirmation dialog")
+        tree = self.wait(lambda tree: find(tree, "confirmation"), "confirmation dialog")
         revision = tree["state"]["status_revision"]
-        self.click(f"test-prompt-answer-{1 if accept else 0}")
+        self.click(f"confirmation-answer-{1 if accept else 0}")
         if not await_operation:
-            return self.wait(lambda tree: not find(tree, "test-prompt"), "answered confirmation")
-        self.wait(lambda tree: self.idle(tree) and not find(tree, "test-prompt"), "confirmation completion")
+            return self.wait(lambda tree: not find(tree, "confirmation"), "answered confirmation")
+        self.wait(lambda tree: self.idle(tree) and not find(tree, "confirmation"), "confirmation completion")
         return self.wait_completion(revision)
 
     def save_failure(self):
@@ -291,7 +276,7 @@ class App:
             (self.artifacts / "screenshot-error.txt").write_text(str(error), encoding="utf-8")
 
         try:
-            logs = self.rpc("get_logs_view_tree")
+            logs = snapshot(self.proc.pid, "Git Master · 操作日志")
             if logs:
                 (self.artifacts / "logs-view-tree.json").write_text(json.dumps(logs, ensure_ascii=False, indent=2), encoding="utf-8")
                 import copy

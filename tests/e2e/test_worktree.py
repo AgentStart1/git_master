@@ -35,9 +35,9 @@ def test_stage_unstage_preserves_working_files(app_factory, isolated_git, kind):
     expected = path.read_bytes() if path.exists() else None
     app.change(repo, relative, "unstage")
     wait_for(lambda: git(repo, "diff", "--cached", "--name-only") == "", description="empty index")
-    app.wait(lambda tree: app.idle(tree) and "Working tree" in text(tree) or app.idle(tree) and "Untracked" in text(tree), "unstaged state")
+    app.wait(lambda tree: app.idle(tree) and any(n.get("text") == f"未暂存 {relative}" for n in walk(tree)), "unstaged state")
     assert (path.read_bytes() if path.exists() else None) == expected
-    assert "●" in text(find(app.tree(), "repo-0"))
+    assert "有更改" in text(find(app.tree(), "repo-0"))
 
 
 @pytest.mark.p1
@@ -76,18 +76,21 @@ def test_save_stash_preview_and_restore(app_factory, isolated_git, operation):
     app.tab("stash")
     app.click("stash-save")
     oid = wait_for(lambda: git(repo, "rev-parse", "--verify", "refs/stash", check=False).stdout.strip(), description="saved stash")
-    app.wait(lambda tree: app.idle(tree) and find(tree, f"stash-show-{oid}"), "stash list")
+    app.wait(lambda tree: app.idle(tree) and find(tree, f"stash-select-{oid}"), "stash list")
     assert git(repo, "status", "--porcelain") == ""
-    app.click(f"stash-show-{oid}")
-    tree = app.wait(lambda tree: app.idle(tree) and "saved untracked content" in text(find(tree, "worktree-diff") or {}), "stash preview")
-    for label in ("Staged changes", "Working tree changes", "Untracked files", "staged stash version", "working stash version"):
-        assert label in text(find(tree, "worktree-diff"))
+    app.click(f"stash-select-{oid}")
+    for section, content in (("Staged changes", "staged stash version"),
+                             ("Working tree changes", "working stash version"),
+                             ("Untracked files", "saved untracked content")):
+        app.click(f"stash-section-{section}")
+        app.wait(lambda t: app.idle(t) and find(t, f"stash-section-{section}")["selected"]
+                 and content in text(find(t, "worktree-diff") or {}), f"stash preview {section}")
     app.click(f"stash-{operation}-{oid}")
     wait_for(lambda: path.read_text(encoding="utf-8") == "working stash version\n", description="restored tracked file")
     app.wait(lambda tree: app.idle(tree) and "Git operation complete" in text(tree), "stash operation finished")
     assert (repo / "new.txt").read_text(encoding="utf-8") == "saved untracked content\n"
     assert bool(git(repo, "stash", "list")) == (operation == "apply")
-    assert "●" in text(find(app.tree(), "repo-0"))
+    assert "有更改" in text(find(app.tree(), "repo-0"))
 
 
 @pytest.mark.p0
@@ -101,7 +104,7 @@ def test_stash_delete_requires_confirmation_and_preserves_files(app_factory, iso
     app.select(0, repo)
     app.tab("stash")
     app.click(f"stash-drop-{oid}")
-    app.wait(lambda tree: find(tree, "test-prompt"), "delete prompt")
+    app.wait(lambda tree: find(tree, "confirmation"), "delete prompt")
     assert git(repo, "rev-parse", "refs/stash").strip() == oid
     app.prompt(False)
     assert git(repo, "rev-parse", "refs/stash").strip() == oid
@@ -122,10 +125,25 @@ def test_conflicting_stash_restore_keeps_stash_and_local_edits(app_factory, isol
     app = app_factory(root)
     app.select(0, repo)
     app.tab("stash")
-    app.click(f"stash-{operation}-{oid}")
-    app.wait(lambda tree: app.idle(tree) and "failed" in status(tree).lower(), "safe restore failure")
+    failures = []
+    for _ in range(2):
+        before = app.tree()["state"]["status_revision"]
+        app.click(f"stash-{operation}-{oid}")
+        result = app.wait(lambda tree: app.idle(tree) and "failed" in status(tree).lower(),
+                          "safe restore failure")
+        assert result["state"]["status_revision"] > before
+        failures.append(status(result))
+        app.click("blocked-close")
+        app.wait(lambda t: not find(t, "blocked-dialog"), "failure dialog dismissed")
+        assert git(repo, "rev-parse", "refs/stash").strip() == oid
+        assert (repo / "tracked.txt").read_text(encoding="utf-8") == "precious local edit\n"
+    assert failures[0] == failures[1]
     assert git(repo, "rev-parse", "refs/stash").strip() == oid
     assert (repo / "tracked.txt").read_text(encoding="utf-8") == "precious local edit\n"
+    git(repo, "restore", "tracked.txt")
+    app.click(f"stash-{operation}-{oid}")
+    assert (repo / "tracked.txt").read_text(encoding="utf-8") == "stash change\n"
+    assert bool(git(repo, "stash", "list")) == (operation == "apply")
 
 
 @pytest.mark.p1

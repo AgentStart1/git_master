@@ -80,10 +80,6 @@ pub struct GitMasterApp {
     pub branch_picker: Option<crate::ui::branch_filter::BranchPicker>,
 
     pub(crate) log_window: crate::ui::log_viewer::LogsWindowState,
-    #[cfg(feature = "test-rpc")]
-    pub logs_tree_provider: crate::test_rpc::server::ViewTreeProvider,
-    #[cfg(feature = "test-rpc")]
-    pub test_prompt: crate::test_rpc::prompt::PromptState,
     pub worktree: Option<(PathBuf, Result<crate::worktree::Snapshot, String>)>,
     pub worktree_task: Option<Task<()>>,
     pub worktree_loading: bool,
@@ -133,16 +129,6 @@ pub struct GitMasterApp {
     pub detail_task: Option<Task<()>>,
     pub remote_action_prompt_task: Option<Task<()>>,
     pub operation_task: Option<Task<()>>,
-    #[cfg(feature = "test-rpc")]
-    pub test_view_tree_task: Option<Task<()>>,
-    #[cfg(feature = "test-rpc")]
-    pub test_view_revision: u64,
-    #[cfg(feature = "test-rpc")]
-    pub bounds_registry: crate::test_rpc::tracked::BoundsRegistry,
-    #[cfg(feature = "test-rpc")]
-    pub tree_provider: crate::test_rpc::server::ViewTreeProvider,
-    #[cfg(feature = "test-rpc")]
-    pub command_queue: crate::test_rpc::server::CommandQueue,
 }
 
 impl GitMasterApp {
@@ -176,10 +162,6 @@ impl GitMasterApp {
             batch_result: None,
             branch_picker: None,
             log_window: Default::default(),
-            #[cfg(feature = "test-rpc")]
-            logs_tree_provider: Default::default(),
-            #[cfg(feature = "test-rpc")]
-            test_prompt: Default::default(),
             worktree: None,
             worktree_task: None,
             worktree_loading: false,
@@ -229,16 +211,6 @@ impl GitMasterApp {
             detail_task: None,
             remote_action_prompt_task: None,
             operation_task: None,
-            #[cfg(feature = "test-rpc")]
-            test_view_tree_task: None,
-            #[cfg(feature = "test-rpc")]
-            test_view_revision: 0,
-            #[cfg(feature = "test-rpc")]
-            bounds_registry: Default::default(),
-            #[cfg(feature = "test-rpc")]
-            tree_provider: Default::default(),
-            #[cfg(feature = "test-rpc")]
-            command_queue: Default::default(),
         }
     }
 
@@ -505,16 +477,6 @@ impl GitMasterApp {
         self.status_outcome = TaskOutcome::Skipped;
     }
 
-    #[cfg(feature = "test-rpc")]
-    pub fn track(&self, id: &str, element: impl IntoElement) -> AnyElement {
-        crate::test_rpc::tracked::tracked(id, element, &self.bounds_registry).into_any_element()
-    }
-
-    #[cfg(not(feature = "test-rpc"))]
-    pub fn track(&self, _id: &str, element: impl IntoElement) -> AnyElement {
-        element.into_any_element()
-    }
-
     pub fn apply_repo_refresh(&mut self, expected_path: &Path, refreshed: Option<RepoInfo>) {
         let Some(index) = self
             .repos
@@ -584,160 +546,10 @@ impl GitMasterApp {
             _ => None,
         }
     }
-
-    #[cfg(feature = "test-rpc")]
-    pub fn prepare_test_command(
-        &mut self,
-        command: crate::test_rpc::server::TestCommand,
-    ) -> Option<TestDetailRequest> {
-        match command {
-            crate::test_rpc::server::TestCommand::SelectRepo(index) => {
-                let graph_repo = self.repos.get(index)?.clone();
-                let path = graph_repo.path.clone();
-
-                self.begin_select(index);
-                let request = self.begin_detail_request(path.clone());
-                Some(TestDetailRequest {
-                    request,
-                    path,
-                    submodule_detail: None,
-                    is_initialized: true,
-                    graph_path: Some(graph_repo.path),
-                })
-            }
-            crate::test_rpc::server::TestCommand::ToggleRepo(index) => {
-                self.toggle_repo_expanded(index);
-                None
-            }
-            crate::test_rpc::server::TestCommand::SelectSubmodule {
-                repo_index,
-                submodule_index,
-            } => {
-                let submodule = self
-                    .repos
-                    .get(repo_index)?
-                    .submodules
-                    .get(submodule_index)?;
-                let path = submodule.path.clone();
-                let relative_path = submodule.relative_path.clone();
-                let submodule_detail = Some(SubmoduleDetail {
-                    name: submodule.name.clone(),
-                    path: submodule.path.display().to_string(),
-                    url: submodule.url.clone(),
-                    is_initialized: submodule.is_initialized,
-                });
-                let is_initialized = submodule.is_initialized;
-                self.begin_select_submodule(repo_index, submodule_index, relative_path);
-                let request = self.begin_detail_request(path.clone());
-                Some(TestDetailRequest {
-                    request,
-                    path,
-                    submodule_detail,
-                    is_initialized,
-                    graph_path: is_initialized
-                        .then(|| {
-                            self.repos
-                                .get(repo_index)
-                                .and_then(|repo| repo.submodules.get(submodule_index))
-                                .map(|submodule| submodule.path.clone())
-                        })
-                        .flatten(),
-                })
-            }
-            crate::test_rpc::server::TestCommand::SetTab(tab) => {
-                match tab.as_str() {
-                    "info" => self.set_tab(DetailTab::Info),
-                    "log" => self.set_tab(DetailTab::GitLog),
-                    "change" => self.set_tab(DetailTab::GitChange),
-                    "stash" => self.set_tab(DetailTab::GitStash),
-                    _ => {}
-                }
-                None
-            }
-            crate::test_rpc::server::TestCommand::SetLogView(view) => {
-                match view.as_str() {
-                    "list" => self.set_log_view_mode(LogViewMode::List),
-                    "canvas" => self.set_log_view_mode(LogViewMode::Canvas),
-                    _ => {}
-                }
-                None
-            }
-        }
-    }
-
-    #[cfg(feature = "test-rpc")]
-    pub fn apply_test_detail(&mut self, result: TestDetailResult) {
-        self.apply_detail(
-            result.request,
-            result.detail,
-            result.submodule_detail,
-            result.log_entries,
-            result.commit_canvas_layout,
-        );
-    }
-
-    #[cfg(feature = "test-rpc")]
-    pub fn schedule_test_view_tree_publish(&mut self, cx: &mut Context<'_, Self>) {
-        self.test_view_revision += 1;
-        let revision = self.test_view_revision;
-        let snapshot = self.test_view_tree_snapshot();
-        let provider = self.tree_provider.clone();
-        self.test_view_tree_task = Some(cx.background_executor().spawn(async move {
-            let tree = snapshot.build();
-            crate::test_rpc::server::publish_tree(&provider, revision, tree);
-        }));
-    }
-}
-
-#[cfg(feature = "test-rpc")]
-pub struct TestDetailRequest {
-    request: DetailRequest,
-    path: PathBuf,
-    submodule_detail: Option<SubmoduleDetail>,
-    is_initialized: bool,
-    graph_path: Option<PathBuf>,
-}
-
-#[cfg(feature = "test-rpc")]
-pub struct TestDetailResult {
-    request: DetailRequest,
-    detail: Option<RepoDetail>,
-    submodule_detail: Option<SubmoduleDetail>,
-    log_entries: Vec<LogEntry>,
-    commit_canvas_layout: Option<CommitCanvasLayout>,
-}
-
-#[cfg(feature = "test-rpc")]
-impl TestDetailRequest {
-    pub fn load(self) -> TestDetailResult {
-        let (detail, log_entries) = if self.is_initialized {
-            (
-                crate::git_ops::get_repo_detail(&self.path),
-                crate::git_ops::get_commit_log(&self.path, 200),
-            )
-        } else {
-            (None, Vec::new())
-        };
-        TestDetailResult {
-            request: self.request,
-            detail,
-            submodule_detail: self.submodule_detail,
-            log_entries,
-            commit_canvas_layout: self
-                .graph_path
-                .as_deref()
-                .and_then(|path| crate::ui::commit_canvas::load_layout_for_path(path, 200)),
-        }
-    }
 }
 
 impl Render for GitMasterApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        #[cfg(feature = "test-rpc")]
-        {
-            self.bounds_registry.borrow_mut().clear();
-        }
-
         for kind in crate::ui::popup::PopupKind::ALL {
             self.popup_focus
                 .entry(kind)
@@ -756,14 +568,18 @@ impl Render for GitMasterApp {
         let context_menu = self.render_context_menu(window, cx);
 
         let main_content = div()
+            .id("main-content")
+            .role(Role::Group)
+            .aria_label("仓库与详情")
+            .accessibility_id("main-content")
             .flex()
             .flex_row()
             .flex_1()
             .min_h(px(0.0))
             .overflow_hidden()
-            .child(self.track("repo-list-panel", repo_list))
-            .children(detail_panel.map(|p| self.track("detail-panel", p)));
-        let main_content = self.track("main-content", main_content);
+            .child(repo_list.into_any_element())
+            .children(detail_panel.map(|p| p.into_any_element()));
+        let main_content = main_content.into_any_element();
 
         let root = div()
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
@@ -799,26 +615,14 @@ impl Render for GitMasterApp {
                 "sans-serif"
             })
             .text_size(px(16.0))
-            .child(self.track("top-bar", top_bar))
+            .child(top_bar.into_any_element())
             .child(main_content)
             .children(self.render_task_status(cx))
-            .children(context_menu.map(|m| self.track("context-menu", m)))
+            .children(context_menu.map(|m| m.into_any_element()))
             .children(self.render_blocked_action(cx));
         let root = crate::ui::focus_visibility::track_input(root);
 
-        #[cfg(feature = "test-rpc")]
-        {
-            let entity = cx.entity();
-            // Publish after this frame's prepaint has recorded all control bounds.
-            // An idle X11 window may never deliver a subsequent frame callback.
-            crate::test_rpc::tracked::tracked("root", root, &self.bounds_registry)
-                .after_paint(move |cx| {
-                    entity.update(cx, |this, cx| this.schedule_test_view_tree_publish(cx));
-                })
-                .into_any_element()
-        }
-        #[cfg(not(feature = "test-rpc"))]
-        self.track("root", root)
+        root.into_any_element()
     }
 }
 

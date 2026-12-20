@@ -226,60 +226,56 @@ impl GitMasterApp {
                                 .flex()
                                 .gap(px(16.0))
                                 .child(
-                                    self.track(
-                                        "blocked-close",
-                                        div()
-                                            .id("blocked-close")
-                                            .role(Role::Button)
-                                            .aria_label("关闭")
-                                            .accessibility_id("blocked-close")
-                                            .aria_selected(state.selected == 0)
-                                            .flex_1()
-                                            .p(px(10.0))
-                                            .border_1()
-                                            .border_color(rgb(if state.selected == 0 {
-                                                p.accent
-                                            } else {
-                                                p.border
-                                            }))
-                                            .rounded(px(4.0))
-                                            .text_center()
-                                            .cursor_pointer()
-                                            .child("关闭")
-                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                this.blocked_action = None;
-                                                cx.notify();
-                                            })),
-                                    ),
+                                    div()
+                                        .id("blocked-close")
+                                        .role(Role::Button)
+                                        .aria_label("关闭")
+                                        .accessibility_id("blocked-close")
+                                        .aria_selected(state.selected == 0)
+                                        .flex_1()
+                                        .p(px(10.0))
+                                        .border_1()
+                                        .border_color(rgb(if state.selected == 0 {
+                                            p.accent
+                                        } else {
+                                            p.border
+                                        }))
+                                        .rounded(px(4.0))
+                                        .text_center()
+                                        .cursor_pointer()
+                                        .child("关闭")
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.blocked_action = None;
+                                            cx.notify();
+                                        }))
+                                        .into_any_element(),
                                 )
                                 .child(
-                                    self.track(
-                                        "blocked-recover",
-                                        div()
-                                            .id("blocked-recover")
-                                            .role(Role::Button)
-                                            .aria_label(label)
-                                            .accessibility_id("blocked-recover")
-                                            .aria_selected(state.selected == 1)
-                                            .flex_1()
-                                            .p(px(10.0))
-                                            .border_2()
-                                            .border_color(rgb(if state.selected == 1 {
-                                                p.text_primary
-                                            } else {
-                                                p.accent
-                                            }))
-                                            .bg(rgb(p.accent_fill))
-                                            .text_color(rgb(0xffffff))
-                                            .rounded(px(4.0))
-                                            .text_center()
-                                            .cursor_pointer()
-                                            .child(label)
-                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                this.recover_blocked(cx);
-                                                cx.notify();
-                                            })),
-                                    ),
+                                    div()
+                                        .id("blocked-recover")
+                                        .role(Role::Button)
+                                        .aria_label(label)
+                                        .accessibility_id("blocked-recover")
+                                        .aria_selected(state.selected == 1)
+                                        .flex_1()
+                                        .p(px(10.0))
+                                        .border_2()
+                                        .border_color(rgb(if state.selected == 1 {
+                                            p.text_primary
+                                        } else {
+                                            p.accent
+                                        }))
+                                        .bg(rgb(p.accent_fill))
+                                        .text_color(rgb(0xffffff))
+                                        .rounded(px(4.0))
+                                        .text_center()
+                                        .cursor_pointer()
+                                        .child(label)
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.recover_blocked(cx);
+                                            cx.notify();
+                                        }))
+                                        .into_any_element(),
                                 ),
                         ),
                 )

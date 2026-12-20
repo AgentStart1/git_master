@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def pytest_addoption(parser):
-    parser.addoption("--app-binary", help="Prebuilt test-rpc executable; otherwise build once")
+    parser.addoption("--app-binary", help="Prebuilt executable; otherwise build once")
     parser.addoption("--failing-difft-binary", help="Prebuilt failing diff fixture for runtime-only test environments")
     parser.addoption("--artifacts", default="test-results/e2e", help="Failure logs, view trees and window screenshots")
 
@@ -21,12 +21,12 @@ def binary(request):
     value = request.config.getoption("--app-binary")
     if value:
         path = Path(value).resolve()
-        assert path.is_file(), path
+        assert path.is_file() and os.access(path, os.X_OK), f"Not executable: {path}"
         return path
     # Dedicated output avoids overwriting a developer's running application on Windows.
     path = ROOT / "target" / "debug" / ("git_master_e2e.exe" if sys.platform == "win32" else "git_master_e2e")
-    subprocess.run(["cargo", "rustc", "--features", "test-rpc", "--bin", "git_master", "--", "-o", str(path)], cwd=ROOT, check=True)
-    assert path.is_file(), path
+    subprocess.run(["cargo", "rustc", "--bin", "git_master", "--", "-o", str(path)], cwd=ROOT, check=True)
+    assert path.is_file() and os.access(path, os.X_OK), f"Not executable: {path}"
     return path
 
 
@@ -74,9 +74,12 @@ def failing_difft(tmp_path_factory, request):
     program = folder / ("difft.exe" if sys.platform == "win32" else "difft")
     prebuilt = request.config.getoption("--failing-difft-binary")
     if prebuilt:
-        import shutil
-        shutil.copyfile(Path(prebuilt).resolve(), program)
+        from prebuilt import install_fixture
+        install_fixture(Path(prebuilt).resolve(), program)
     else:
         subprocess.run(["rustc", "--edition=2024", str(ROOT / "tests/fixtures/difft_failure.rs"),
             "-o", str(program)], check=True)
+    probe = subprocess.run([str(program), "--version"], check=True, timeout=10,
+                           capture_output=True, text=True)
+    assert probe.stdout.strip() == "Difftastic test fixture", probe.stdout
     return folder

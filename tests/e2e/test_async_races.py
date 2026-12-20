@@ -157,12 +157,12 @@ def test_submodule_init_completion_does_not_open_other_parents_same_relative_pat
     revision = app.tree()["state"]["status_revision"]
     app.click("repo-1-toggle")
     app.click("repo-1-submodule-0")
-    app.wait(lambda t: "Not initialized" in text(find(t, "submodule-info-content") or {}), "other uninitialized module")
+    app.wait(lambda t: "未初始化" in text(find(t, "submodule-info-content") or {}), "other uninitialized module")
     assert app.tree()["state"]["path"] is None
     assert app.tree()["state"]["busy"]
     gate.release()
     app.wait_completion(revision)
-    assert "Not initialized" in text(find(app.tree(), "submodule-info-content") or {})
+    assert "未初始化" in text(find(app.tree(), "submodule-info-content") or {})
     assert app.tree()["state"]["path"] is None, "an uninitialized module must not acquire its parent's repository details"
     assert not (other / "module" / ".git").exists()
     assert (first / "module" / ".git").is_file()

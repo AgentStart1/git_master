@@ -12,7 +12,7 @@ def branch_confirmation(app_factory, isolated_git):
     app.select(0, repo)
     app.tab("log")
     app.click("log-delete-feature")
-    app.wait(lambda tree: find(tree, "test-prompt"), "branch confirmation")
+    app.wait(lambda tree: find(tree, "confirmation"), "branch confirmation")
     return app, repo
 
 
@@ -23,7 +23,7 @@ def test_confirmation_defaults_to_cancel_and_preserves_branch(branch_confirmatio
     revision = app.tree()["state"]["status_revision"]
     pyautogui.press(key)
     tree = app.wait_completion(revision)
-    assert not find(tree, "test-prompt")
+    assert not find(tree, "confirmation")
     assert "cancelled" in status(tree).lower()
     assert git(repo, "rev-parse", "--verify", "feature").strip()
 
@@ -36,7 +36,7 @@ def test_keyboard_confirmation_deletes_only_the_selected_merged_branch(branch_co
     pyautogui.press("tab")
     pyautogui.press(key)
     tree = app.wait_completion(revision)
-    assert not find(tree, "test-prompt")
+    assert not find(tree, "confirmation")
     assert status(tree) == "Branch operation complete"
     assert git(repo, "show-ref", "--verify", "refs/heads/feature", check=False).returncode != 0
     assert git(repo, "branch", "--show-current").strip() == "main"

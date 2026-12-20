@@ -56,9 +56,6 @@ jobs:
       - name: Check (prod)
         run: cargo check
 
-      - name: Check (test-rpc)
-        run: cargo check --features test-rpc
-
   e2e:
     name: E2E tests
     runs-on: ubuntu-latest
@@ -78,37 +75,37 @@ jobs:
           sudo apt-get install -y \
             libxcb1-dev libxcb-xkb-dev libxkbcommon-dev libxkbcommon-x11-dev \
             libvulkan-dev libwayland-dev libfontconfig-dev mesa-vulkan-drivers \
-            xvfb xauth xdotool xclip scrot gnome-screenshot python3-tk
+            at-spi2-core dbus-x11 python3-gi python3-pyatspi python3-venv xvfb xauth xdotool xclip scrot gnome-screenshot python3-tk
 
       - name: Inspect Chinese font fallback
         run: |
           fc-list ':charset=4e2d' family file
           fc-match 'monospace:charset=4e2d'
 
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.12"
-          cache: pip
-          cache-dependency-path: tests/requirements.txt
-
       - name: Install E2E test dependencies
-        run: python -m pip install -r tests/requirements.txt
+        run: |
+          /usr/bin/python3 -m venv --system-site-packages "$RUNNER_TEMP/e2e"
+          echo "$RUNNER_TEMP/e2e/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/e2e/bin/python" -m pip install -r tests/requirements.txt
+          "$RUNNER_TEMP/e2e/bin/python" -c 'import gi, pyatspi; from gi.repository import Atspi, GLib'
 
       - name: Test desktop driver acknowledgement safeguards
         run: python -m pytest tests/unit -q
 
-      - name: Build (test-rpc)
-        run: cargo build --features test-rpc
+      - name: Build desktop application
+        run: |
+          cargo build --locked
+          rustc --edition=2024 tests/fixtures/difft_failure.rs -o target/debug/difft_failure
 
       - name: Run Rust regression tests
-        run: cargo test --features test-rpc
+        run: cargo test --locked
 
       - name: Run E2E tests
         # Main validates the build and regressions to seed dependencies; desktop
         # tests remain mandatory on every PR without adding a second full run.
         if: github.event_name == 'pull_request'
         run: |
-          xvfb-run -a -s "-screen 0 1600x1200x24" python -m pytest tests/e2e -v --app-binary target/debug/git_master --junitxml=test-results/e2e.xml
+          dbus-run-session -- xvfb-run -a -s "-screen 0 1600x1200x24" python -m pytest tests/e2e -v --app-binary target/debug/git_master --failing-difft-binary target/debug/difft_failure --junitxml=test-results/e2e.xml
 
       - name: Upload E2E results and diagnostics
         if: always()

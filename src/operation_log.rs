@@ -16,12 +16,6 @@ pub fn log_path() -> PathBuf {
 }
 
 fn log_date() -> chrono::NaiveDate {
-    #[cfg(feature = "test-rpc")]
-    if let Some(path) = std::env::var_os("GIT_MASTER_TEST_LOG_DATE") {
-        let value = std::fs::read_to_string(path).expect("test log date file");
-        return chrono::NaiveDate::parse_from_str(value.trim(), "%Y-%m-%d")
-            .expect("test log date YYYY-MM-DD");
-    }
     chrono::Local::now().date_naive()
 }
 

@@ -40,39 +40,36 @@ impl GitMasterApp {
             .pt(px(12.0))
             .pb(px(4.0))
             .child(
-                self.track(
-                    "repository-menu",
-                    div()
-                        .id("repository-menu")
-                        .accessibility_id("repository-menu")
-                        .role(Role::Button)
-                        .aria_label("仓库菜单")
-                        .focusable()
-                        .tab_stop(true)
-                        .keyboard_focus(|s| s.border_1().border_color(rgb(theme::palette().accent)))
-                        .active(|s| s.bg(rgb(theme::palette().bg_overlay)))
-                        .cursor_pointer()
-                        .tooltip(super::tooltip::text(detail.path.clone()))
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            if let Some((index, _, target, _, _)) =
-                                this.selected_remote_action_target()
-                            {
-                                this.open_context_menu(index, window.mouse_position());
-                                if let Some(menu) = &mut this.context_menu {
-                                    menu.target_path = Some(target);
-                                }
-                                cx.notify();
+                div()
+                    .id("repository-menu")
+                    .accessibility_id("repository-menu")
+                    .role(Role::Button)
+                    .aria_label("仓库菜单")
+                    .focusable()
+                    .tab_stop(true)
+                    .keyboard_focus(|s| s.border_1().border_color(rgb(theme::palette().accent)))
+                    .active(|s| s.bg(rgb(theme::palette().bg_overlay)))
+                    .cursor_pointer()
+                    .tooltip(super::tooltip::text(detail.path.clone()))
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        if let Some((index, _, target, _, _)) = this.selected_remote_action_target()
+                        {
+                            this.open_context_menu(index, window.mouse_position());
+                            if let Some(menu) = &mut this.context_menu {
+                                menu.target_path = Some(target);
                             }
-                        }))
-                        .text_size(px(24.0))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .flex()
-                        .items_center()
-                        .gap(px(12.0))
-                        .child(icon("folder", 24.0))
-                        .child(name)
-                        .child(icon("chevron-down", 16.0)),
-                ),
+                            cx.notify();
+                        }
+                    }))
+                    .text_size(px(24.0))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .flex()
+                    .items_center()
+                    .gap(px(12.0))
+                    .child(icon("folder", 24.0))
+                    .child(name)
+                    .child(icon("chevron-down", 16.0))
+                    .into_any_element(),
             )
             .child(
                 div()
@@ -120,43 +117,41 @@ impl GitMasterApp {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let open = self.branch_picker == Some(picker);
-        let button = self.track(
-            id,
-            div()
-                .id(id)
-                .accessibility_id(id)
-                .role(Role::Button)
-                .aria_label(label.to_owned())
-                .aria_expanded(open)
-                .px(px(9.0))
-                .py(px(5.0))
-                .text_size(px(15.0))
-                .track_focus(
-                    self.branch_trigger_focus
-                        .get(&picker)
-                        .expect("branch inputs initialized"),
-                )
-                .tab_stop(true)
-                .keyboard_focus(|s| s.border_1().border_color(rgb(theme::palette().accent)))
-                .active(|s| s.bg(rgb(theme::palette().bg_overlay)))
-                .cursor_pointer()
-                .border_1()
-                .border_color(rgb(theme::palette().border))
-                .rounded(px(3.0))
-                .child(format!("{label}  {}", if open { "▴" } else { "▾" }))
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.branch_keyboard_index = None;
-                    if open {
-                        this.close_branch_picker(picker, window, cx);
-                    } else {
-                        this.branch_picker = Some(picker);
-                        if let Some(focus) = &this.branch_menu_focus {
-                            window.focus(focus, cx);
-                        }
+        let button = div()
+            .id(id)
+            .accessibility_id(id)
+            .role(Role::Button)
+            .aria_label(label.to_owned())
+            .aria_expanded(open)
+            .px(px(9.0))
+            .py(px(5.0))
+            .text_size(px(15.0))
+            .track_focus(
+                self.branch_trigger_focus
+                    .get(&picker)
+                    .expect("branch inputs initialized"),
+            )
+            .tab_stop(true)
+            .keyboard_focus(|s| s.border_1().border_color(rgb(theme::palette().accent)))
+            .active(|s| s.bg(rgb(theme::palette().bg_overlay)))
+            .cursor_pointer()
+            .border_1()
+            .border_color(rgb(theme::palette().border))
+            .rounded(px(3.0))
+            .child(format!("{label}  {}", if open { "▴" } else { "▾" }))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.branch_keyboard_index = None;
+                if open {
+                    this.close_branch_picker(picker, window, cx);
+                } else {
+                    this.branch_picker = Some(picker);
+                    if let Some(focus) = &this.branch_menu_focus {
+                        window.focus(focus, cx);
                     }
-                    cx.notify();
-                })),
-        );
+                }
+                cx.notify();
+            }))
+            .into_any_element();
         div()
             .relative()
             .child(button)
@@ -259,99 +254,95 @@ impl GitMasterApp {
                     format!("log-checkout-{branch}")
                 };
                 let label = format!("{branch}{}", if current { "  · 当前" } else { "" });
-                let row = self.track(
-                    &id,
-                    div()
-                        .id(ElementId::Name(id.clone().into()))
-                        .role(Role::ListBoxOption)
-                        .aria_label(label.clone())
-                        .aria_selected(selected)
-                        .accessibility_id(id.clone())
-                        .flex_1()
-                        .min_w(px(0.0))
-                        .px(px(8.0))
-                        .py(px(7.0))
-                        .text_size(px(17.0))
-                        .focusable()
-                        .tab_stop(true)
-                        .keyboard_focus(|s| s.border_1().border_color(rgb(theme::palette().accent)))
-                        .active(|s| s.bg(rgb(theme::palette().bg_overlay)))
-                        .cursor_pointer()
-                        .when(self.branch_keyboard_index == Some(index), |row| {
-                            row.bg(rgb(theme::palette().accent_soft))
-                                .border_1()
-                                .border_color(rgb(theme::palette().accent))
-                        })
-                        .hover(|s| s.bg(rgb(theme::palette().bg_overlay)))
-                        .flex()
-                        .items_center()
-                        .gap(px(12.0))
-                        .children((picker == BranchPicker::Display).then(|| {
-                            div()
-                                .size(px(20.0))
-                                .flex_shrink_0()
-                                .rounded(px(3.0))
-                                .border_1()
-                                .border_color(rgb(if selected {
-                                    theme::palette().accent
-                                } else {
-                                    theme::palette().text_muted
-                                }))
-                                .bg(rgb(if selected {
-                                    theme::palette().accent
-                                } else {
-                                    theme::palette().bg_surface
-                                }))
-                                .children(selected.then(|| {
-                                    icon("check", 18.0).text_color(rgb(theme::palette().bg_base))
-                                }))
-                        }))
-                        .child(icon("git-branch", 18.0))
-                        .tooltip(super::tooltip::text(branch.clone()))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .overflow_hidden()
-                                .whitespace_nowrap()
-                                .text_ellipsis()
-                                .child(label),
-                        )
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            if picker == BranchPicker::Display {
-                                this.toggle_log_branch(name.clone(), cx);
-                            } else if !current {
-                                this.close_branch_picker(picker, window, cx);
-                                this.run_log_action(LogAction::Checkout(name.clone()), cx);
-                            }
-                        })),
-                );
+                let row = div()
+                    .id(ElementId::Name(id.clone().into()))
+                    .role(Role::ListBoxOption)
+                    .aria_label(label.clone())
+                    .aria_selected(selected)
+                    .accessibility_id(id.clone())
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .px(px(8.0))
+                    .py(px(7.0))
+                    .text_size(px(17.0))
+                    .focusable()
+                    .tab_stop(true)
+                    .keyboard_focus(|s| s.border_1().border_color(rgb(theme::palette().accent)))
+                    .active(|s| s.bg(rgb(theme::palette().bg_overlay)))
+                    .cursor_pointer()
+                    .when(self.branch_keyboard_index == Some(index), |row| {
+                        row.bg(rgb(theme::palette().accent_soft))
+                            .border_1()
+                            .border_color(rgb(theme::palette().accent))
+                    })
+                    .hover(|s| s.bg(rgb(theme::palette().bg_overlay)))
+                    .flex()
+                    .items_center()
+                    .gap(px(12.0))
+                    .children((picker == BranchPicker::Display).then(|| {
+                        div()
+                            .size(px(20.0))
+                            .flex_shrink_0()
+                            .rounded(px(3.0))
+                            .border_1()
+                            .border_color(rgb(if selected {
+                                theme::palette().accent
+                            } else {
+                                theme::palette().text_muted
+                            }))
+                            .bg(rgb(if selected {
+                                theme::palette().accent
+                            } else {
+                                theme::palette().bg_surface
+                            }))
+                            .children(selected.then(|| {
+                                icon("check", 18.0).text_color(rgb(theme::palette().bg_base))
+                            }))
+                    }))
+                    .child(icon("git-branch", 18.0))
+                    .tooltip(super::tooltip::text(branch.clone()))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_ellipsis()
+                            .child(label),
+                    )
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        if picker == BranchPicker::Display {
+                            this.toggle_log_branch(name.clone(), cx);
+                        } else if !current {
+                            this.close_branch_picker(picker, window, cx);
+                            this.run_log_action(LogAction::Checkout(name.clone()), cx);
+                        }
+                    }))
+                    .into_any_element();
                 div().flex().items_center().child(row).children(
                     (picker == BranchPicker::Checkout && !current).then(|| {
                         let name = branch.clone();
                         let id = format!("log-delete-{branch}");
-                        self.track(
-                            &id,
-                            div()
-                                .id(ElementId::Name(id.clone().into()))
-                                .accessibility_id(id.clone())
-                                .role(Role::Button)
-                                .aria_label(format!("删除 {branch}"))
-                                .text_size(px(15.0))
-                                .px(px(8.0))
-                                .focusable()
-                                .tab_stop(true)
-                                .keyboard_focus(|s| {
-                                    s.border_1().border_color(rgb(theme::palette().accent))
-                                })
-                                .active(|s| s.bg(rgb(theme::palette().bg_overlay)))
-                                .cursor_pointer()
-                                .text_color(rgb(theme::palette().red))
-                                .child("删除")
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    this.confirm_delete_branch(name.clone(), window, cx);
-                                })),
-                        )
+                        div()
+                            .id(ElementId::Name(id.clone().into()))
+                            .accessibility_id(id.clone())
+                            .role(Role::Button)
+                            .aria_label(format!("删除 {branch}"))
+                            .text_size(px(15.0))
+                            .px(px(8.0))
+                            .focusable()
+                            .tab_stop(true)
+                            .keyboard_focus(|s| {
+                                s.border_1().border_color(rgb(theme::palette().accent))
+                            })
+                            .active(|s| s.bg(rgb(theme::palette().bg_overlay)))
+                            .cursor_pointer()
+                            .text_color(rgb(theme::palette().red))
+                            .child("删除")
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.confirm_delete_branch(name.clone(), window, cx);
+                            }))
+                            .into_any_element()
                     }),
                 )
             });
@@ -465,7 +456,7 @@ impl GitMasterApp {
             .children(
                 self.branch_search
                     .clone()
-                    .map(|input| self.track("branch-search", div().child(input))),
+                    .map(|input| div().child(input).into_any_element()),
             )
             .children((picker == BranchPicker::Display).then(|| {
                 div()
@@ -473,64 +464,60 @@ impl GitMasterApp {
                     .gap(px(14.0))
                     .py(px(7.0))
                     .child(
-                        self.track(
-                            "log-branches-all",
-                            div()
-                                .id("log-branches-all")
-                                .accessibility_id("log-branches-all")
-                                .role(Role::Button)
-                                .aria_label("全选")
-                                .text_size(px(15.0))
-                                .focusable()
-                                .tab_stop(true)
-                                .keyboard_focus(|s| {
-                                    s.border_1().border_color(rgb(theme::palette().accent))
-                                })
-                                .active(|s| s.bg(rgb(theme::palette().bg_overlay)))
-                                .cursor_pointer()
-                                .child("全选")
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    if this.busy || this.loading_detail {
-                                        return;
-                                    }
-                                    if let Some(detail) = &this.detail {
-                                        this.log_visible_branches =
-                                            detail.branches.iter().cloned().collect();
-                                        this.reload_log_for_visible_branches(cx);
-                                    }
-                                    cx.notify();
-                                })),
-                        ),
+                        div()
+                            .id("log-branches-all")
+                            .accessibility_id("log-branches-all")
+                            .role(Role::Button)
+                            .aria_label("全选")
+                            .text_size(px(15.0))
+                            .focusable()
+                            .tab_stop(true)
+                            .keyboard_focus(|s| {
+                                s.border_1().border_color(rgb(theme::palette().accent))
+                            })
+                            .active(|s| s.bg(rgb(theme::palette().bg_overlay)))
+                            .cursor_pointer()
+                            .child("全选")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                if this.busy || this.loading_detail {
+                                    return;
+                                }
+                                if let Some(detail) = &this.detail {
+                                    this.log_visible_branches =
+                                        detail.branches.iter().cloned().collect();
+                                    this.reload_log_for_visible_branches(cx);
+                                }
+                                cx.notify();
+                            }))
+                            .into_any_element(),
                     )
                     .child(
-                        self.track(
-                            "log-branches-current",
-                            div()
-                                .id("log-branches-current")
-                                .accessibility_id("log-branches-current")
-                                .role(Role::Button)
-                                .aria_label("仅当前分支")
-                                .text_size(px(15.0))
-                                .focusable()
-                                .tab_stop(true)
-                                .keyboard_focus(|s| {
-                                    s.border_1().border_color(rgb(theme::palette().accent))
-                                })
-                                .active(|s| s.bg(rgb(theme::palette().bg_overlay)))
-                                .cursor_pointer()
-                                .child("仅当前")
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    if this.busy || this.loading_detail {
-                                        return;
-                                    }
-                                    if let Some(detail) = &this.detail {
-                                        this.log_visible_branches =
-                                            [detail.current_branch.clone()].into_iter().collect();
-                                        this.reload_log_for_visible_branches(cx);
-                                    }
-                                    cx.notify();
-                                })),
-                        ),
+                        div()
+                            .id("log-branches-current")
+                            .accessibility_id("log-branches-current")
+                            .role(Role::Button)
+                            .aria_label("仅当前分支")
+                            .text_size(px(15.0))
+                            .focusable()
+                            .tab_stop(true)
+                            .keyboard_focus(|s| {
+                                s.border_1().border_color(rgb(theme::palette().accent))
+                            })
+                            .active(|s| s.bg(rgb(theme::palette().bg_overlay)))
+                            .cursor_pointer()
+                            .child("仅当前")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                if this.busy || this.loading_detail {
+                                    return;
+                                }
+                                if let Some(detail) = &this.detail {
+                                    this.log_visible_branches =
+                                        [detail.current_branch.clone()].into_iter().collect();
+                                    this.reload_log_for_visible_branches(cx);
+                                }
+                                cx.notify();
+                            }))
+                            .into_any_element(),
                     )
             }))
             .child(

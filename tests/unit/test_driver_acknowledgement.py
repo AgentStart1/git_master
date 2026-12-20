@@ -8,7 +8,7 @@ from driver import App, status
 def snapshot(message, revision=7, busy=False, prompt=False):
     return {"state": {"status_revision": revision, "busy": busy}, "children": [
         {"id": "status-message", "text": message},
-        *([{"id": "test-prompt"}] if prompt else []),
+        *([{"id": "confirmation"}] if prompt else []),
     ]}
 
 

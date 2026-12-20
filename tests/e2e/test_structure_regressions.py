@@ -24,7 +24,7 @@ def test_remote_menu_action_survives_held_mouse_press(app_factory, isolated_git,
     finally:
         pyautogui.mouseUp()
     if action == "reset":
-        app.wait(lambda t: find(t, "test-prompt"), "reset confirmation")
+        app.wait(lambda t: find(t, "confirmation"), "reset confirmation")
         app.prompt(False)
     elif action == "refresh":
         app.wait(lambda t: not t["state"]["loading_detail"] and not (find(t, node) or {}).get("bounds"), "local refresh completed")
@@ -119,8 +119,8 @@ def test_failed_push_after_navigation_recovers_original_repository(app_factory, 
     gate.entered()
     select_while_busy(app, 1, other)
     gate.release()
-    tree = app.wait(lambda t: not t["state"]["busy"] and find(t, "blocked-context"), "original push failure shown")
-    context = text(find(tree, "blocked-context"))
+    tree = app.wait(lambda t: not t["state"]["busy"] and find(t, "blocked-dialog"), "original push failure shown")
+    context = text(find(tree, "blocked-dialog"))
     assert str(repo) in context and "other-branch" not in context
     assert Path(tree["state"]["path"]).resolve() == other.resolve()
     app.click("blocked-recover", await_operation=False)

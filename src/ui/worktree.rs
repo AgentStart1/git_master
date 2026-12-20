@@ -378,6 +378,6 @@ impl GitMasterApp {
                         }
                     }))
             });
-        self.track(&id, button)
+        button.into_any_element()
     }
 }

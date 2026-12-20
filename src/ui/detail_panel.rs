@@ -32,48 +32,44 @@ impl GitMasterApp {
                             .flex()
                             .gap(px(16.0))
                             .child(
-                                self.track(
-                                    "zero-clear-search",
-                                    div()
-                                        .id("zero-clear-search")
-                                        .accessibility_id("zero-clear-search")
-                                        .role(Role::Button)
-                                        .aria_label("清空搜索")
-                                        .p(px(10.0))
-                                        .border_1()
-                                        .border_color(rgb(theme::palette().border))
-                                        .focusable()
-                                        .tab_stop(true)
-                                        .cursor_pointer()
-                                        .child("清空搜索")
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            if let Some(input) = &this.repo_search {
-                                                input.update(cx, |input, cx| input.clear(cx));
-                                            }
-                                            cx.notify();
-                                        })),
-                                ),
+                                div()
+                                    .id("zero-clear-search")
+                                    .accessibility_id("zero-clear-search")
+                                    .role(Role::Button)
+                                    .aria_label("清空搜索")
+                                    .p(px(10.0))
+                                    .border_1()
+                                    .border_color(rgb(theme::palette().border))
+                                    .focusable()
+                                    .tab_stop(true)
+                                    .cursor_pointer()
+                                    .child("清空搜索")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        if let Some(input) = &this.repo_search {
+                                            input.update(cx, |input, cx| input.clear(cx));
+                                        }
+                                        cx.notify();
+                                    }))
+                                    .into_any_element(),
                             )
                             .child(
-                                self.track(
-                                    "zero-reset-filter",
-                                    div()
-                                        .id("zero-reset-filter")
-                                        .accessibility_id("zero-reset-filter")
-                                        .role(Role::Button)
-                                        .aria_label("重置筛选")
-                                        .p(px(10.0))
-                                        .border_1()
-                                        .border_color(rgb(theme::palette().border))
-                                        .focusable()
-                                        .tab_stop(true)
-                                        .cursor_pointer()
-                                        .child("重置筛选")
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            this.repo_filter = Default::default();
-                                            cx.notify();
-                                        })),
-                                ),
+                                div()
+                                    .id("zero-reset-filter")
+                                    .accessibility_id("zero-reset-filter")
+                                    .role(Role::Button)
+                                    .aria_label("重置筛选")
+                                    .p(px(10.0))
+                                    .border_1()
+                                    .border_color(rgb(theme::palette().border))
+                                    .focusable()
+                                    .tab_stop(true)
+                                    .cursor_pointer()
+                                    .child("重置筛选")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.repo_filter = Default::default();
+                                        cx.notify();
+                                    }))
+                                    .into_any_element(),
                             ),
                     )
                     .into_any_element(),
@@ -117,21 +113,19 @@ impl GitMasterApp {
                     .flex()
                     .gap(px(16.0))
                     .child(
-                        self.track(
-                            "detail-retry",
-                            div()
-                                .id("detail-retry")
-                                .accessibility_id("detail-retry")
-                                .role(Role::Button)
-                                .aria_label("重试")
-                                .p(px(10.0))
-                                .map(|button| super::button_style::primary(button, true))
-                                .child("重新读取")
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.reload_current_detail(cx);
-                                    cx.notify();
-                                })),
-                        ),
+                        div()
+                            .id("detail-retry")
+                            .accessibility_id("detail-retry")
+                            .role(Role::Button)
+                            .aria_label("重试")
+                            .p(px(10.0))
+                            .map(|button| super::button_style::primary(button, true))
+                            .child("重新读取")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.reload_current_detail(cx);
+                                cx.notify();
+                            }))
+                            .into_any_element(),
                     )
                     .child(
                         div()
@@ -190,13 +184,12 @@ impl GitMasterApp {
         };
         let mut panel = super::state_views::message("folder", &title, description);
         if self.parent_dir.is_none() || self.repos.is_empty() {
-            panel = panel.child(
-                div()
-                    .flex()
-                    .gap(px(16.0))
-                    .child(
-                        self.track(
-                            "empty-workspace-menu",
+            panel =
+                panel.child(
+                    div()
+                        .flex()
+                        .gap(px(16.0))
+                        .child(
                             div()
                                 .id("empty-workspace-menu")
                                 .accessibility_id("empty-workspace-menu")
@@ -214,12 +207,10 @@ impl GitMasterApp {
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.workspace_menu_open = true;
                                     cx.notify();
-                                })),
-                        ),
-                    )
-                    .children(self.parent_dir.clone().map(|path| {
-                        self.track(
-                            "empty-rescan",
+                                }))
+                                .into_any_element(),
+                        )
+                        .children(self.parent_dir.clone().map(|path| {
                             div()
                                 .id("empty-rescan")
                                 .accessibility_id("empty-rescan")
@@ -240,10 +231,10 @@ impl GitMasterApp {
                                 .child("重新扫描")
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.start_scan(path.clone(), cx)
-                                })),
-                        )
-                    })),
-            );
+                                }))
+                                .into_any_element()
+                        })),
+                );
             if self.parent_dir.is_none()
                 && let Some(path) = self.recent_workspaces.first()
             {
@@ -321,7 +312,7 @@ impl GitMasterApp {
                         }
                         cx.notify();
                     }));
-                self.track(id, element)
+                element.into_any_element()
             }))
             .into_any_element()
     }
@@ -363,6 +354,9 @@ impl GitMasterApp {
 
         div()
             .id("submodule-info-content")
+            .role(Role::Group)
+            .aria_label("未初始化")
+            .accessibility_id("submodule-info-content")
             .flex()
             .flex_col()
             .flex_1()
@@ -436,37 +430,33 @@ impl GitMasterApp {
                     .gap(px(12.0))
                     .border_t_1()
                     .border_color(rgb(theme::palette().border))
-                    .child(self.track("init-submodule-btn", button))
+                    .child(button.into_any_element())
                     .child(
-                        self.track(
-                            "submodule-copy-source",
-                            div()
-                                .id("submodule-copy-source")
-                                .accessibility_id("submodule-copy-source")
-                                .role(Role::Button)
-                                .aria_label("复制源地址")
-                                .p(px(10.0))
-                                .focusable()
-                                .tab_stop(true)
-                                .keyboard_focus(|s| {
-                                    s.border_1().border_color(rgb(theme::palette().accent))
-                                })
-                                .active(|s| s.bg(rgb(theme::palette().bg_overlay)))
-                                .cursor_pointer()
-                                .child("复制地址")
-                                .on_click({
-                                    let source = detail
-                                        .url
-                                        .as_ref()
-                                        .map(|s| crate::operation_log::redact(s))
-                                        .unwrap_or_default();
-                                    move |_, _, cx| {
-                                        cx.write_to_clipboard(ClipboardItem::new_string(
-                                            source.clone(),
-                                        ))
-                                    }
-                                }),
-                        ),
+                        div()
+                            .id("submodule-copy-source")
+                            .accessibility_id("submodule-copy-source")
+                            .role(Role::Button)
+                            .aria_label("复制源地址")
+                            .p(px(10.0))
+                            .focusable()
+                            .tab_stop(true)
+                            .keyboard_focus(|s| {
+                                s.border_1().border_color(rgb(theme::palette().accent))
+                            })
+                            .active(|s| s.bg(rgb(theme::palette().bg_overlay)))
+                            .cursor_pointer()
+                            .child("复制地址")
+                            .on_click({
+                                let source = detail
+                                    .url
+                                    .as_ref()
+                                    .map(|s| crate::operation_log::redact(s))
+                                    .unwrap_or_default();
+                                move |_, _, cx| {
+                                    cx.write_to_clipboard(ClipboardItem::new_string(source.clone()))
+                                }
+                            })
+                            .into_any_element(),
                     ),
             )
             .into_any_element()

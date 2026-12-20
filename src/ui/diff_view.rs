@@ -12,6 +12,9 @@ pub fn render(rows: &[DiffRow], stash: bool) -> AnyElement {
     };
     let mut pane = div()
         .id("worktree-diff")
+        .role(Role::Group)
+        .aria_label("差异预览")
+        .accessibility_id("worktree-diff")
         .flex_1()
         .min_w_0()
         .min_h(px(0.0))
@@ -55,7 +58,34 @@ pub fn render(rows: &[DiffRow], stash: bool) -> AnyElement {
             .font_family(font)
             .text_size(px(14.0))
             .line_height(px(24.0))
-            .children(rows.iter().map(render_row)),
+            .children(rows.iter().enumerate().map(|(index, row)| {
+                let (kind, line) = match row.kind {
+                    RowKind::Added => ("新增", row.new_line),
+                    RowKind::Removed => ("删除", row.old_line),
+                    RowKind::Context => ("上下文", row.new_line),
+                    RowKind::Section => ("分区", None),
+                    RowKind::File => ("文件", None),
+                    RowKind::Hunk => ("差异块", None),
+                    RowKind::Note => ("说明", None),
+                };
+                let mut description = kind.to_owned();
+                if let Some(line) = line {
+                    description.push_str(&format!(" 第{line}行"));
+                }
+                for span in &row.highlights {
+                    if let Some(word) = row.text.get(span.clone()) {
+                        description.push_str(&format!(" · 变更 {word}"));
+                    }
+                }
+                div()
+                    .id(("diff-row", index))
+                    .role(Role::ListItem)
+                    .aria_label(row.text.clone())
+                    .aria_description(description)
+                    .accessibility_id(format!("diff-row-{index}"))
+                    .flex_shrink_0()
+                    .child(render_row(row))
+            })),
     );
     pane.into_any_element()
 }

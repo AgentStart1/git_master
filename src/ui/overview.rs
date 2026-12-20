@@ -101,35 +101,34 @@ impl GitMasterApp {
                         },
                         detail.git_state
                     )))
-                    .child(self.track(
-                        "overview-refresh",
-                        button("overview-refresh", "刷新").on_click(cx.listener(
-                            |this, _, _, cx| {
+                    .child(
+                        button("overview-refresh", "刷新")
+                            .on_click(cx.listener(|this, _, _, cx| {
                                 if !this.busy && !this.loading_detail {
                                     this.reload_current_detail(cx);
                                     cx.notify();
                                 }
-                            },
-                        )),
-                    )),
+                            }))
+                            .into_any_element(),
+                    ),
             )
             .child(heading("folder", "仓库信息"))
             .child(
                 line("本地路径", path.clone())
-                    .child(self.track(
-                        "overview-copy-path",
-                        button("overview-copy-path", "复制").on_click(move |_, _, cx| {
-                            cx.write_to_clipboard(ClipboardItem::new_string(copy_path.clone()))
-                        }),
-                    ))
-                    .child(self.track(
-                        "overview-open-path",
-                        button("overview-open-path", "打开").on_click(cx.listener(
-                            move |this, _, _, cx| {
+                    .child(
+                        button("overview-copy-path", "复制")
+                            .on_click(move |_, _, cx| {
+                                cx.write_to_clipboard(ClipboardItem::new_string(copy_path.clone()))
+                            })
+                            .into_any_element(),
+                    )
+                    .child(
+                        button("overview-open-path", "打开")
+                            .on_click(cx.listener(move |this, _, _, cx| {
                                 this.open_overview_location(path.clone().into(), false, cx)
-                            },
-                        )),
-                    )),
+                            }))
+                            .into_any_element(),
+                    ),
             )
             .child(line("当前分支", detail.current_branch.clone()))
             .child(
@@ -155,14 +154,15 @@ impl GitMasterApp {
                     .map(|(label, n)| div().text_size(px(16.0)).child(format!("{label}  {n}"))),
                 ),
             )
-            .child(self.track(
-                "overview-changes",
-                button("overview-changes", "查看变更 →").on_click(cx.listener(|this, _, _, cx| {
-                    this.set_tab(DetailTab::GitChange);
-                    this.run_worktree(crate::worktree::Action::Refresh, cx);
-                    cx.notify();
-                })),
-            ))
+            .child(
+                button("overview-changes", "查看变更 →")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.set_tab(DetailTab::GitChange);
+                        this.run_worktree(crate::worktree::Action::Refresh, cx);
+                        cx.notify();
+                    }))
+                    .into_any_element(),
+            )
             .child(heading("cloud", "远端仓库"));
         if detail.remotes.is_empty() {
             info = info.child(note("尚未配置远端仓库；同步操作不可用。"));
@@ -248,24 +248,21 @@ impl GitMasterApp {
                         ),
                     )
                     .child(
-                        self.track(
-                            &select_id,
-                            button(select_id.clone(), if selected { "比较中" } else { "比较" })
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.overview_remote = Some(name.clone());
-                                    this.overview_reference = None;
-                                    cx.notify();
-                                })),
-                        ),
+                        button(select_id.clone(), if selected { "比较中" } else { "比较" })
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.overview_remote = Some(name.clone());
+                                this.overview_reference = None;
+                                cx.notify();
+                            }))
+                            .into_any_element(),
                     )
-                    .child(self.track(
-                        &fetch_id,
-                        button(fetch_id.clone(), "Fetch").on_click(cx.listener(
-                            move |this, _, _, cx| {
+                    .child(
+                        button(fetch_id.clone(), "Fetch")
+                            .on_click(cx.listener(move |this, _, _, cx| {
                                 this.do_fetch_selected_remote(fetch_name.clone(), cx)
-                            },
-                        )),
-                    )),
+                            }))
+                            .into_any_element(),
+                    ),
             );
         }
         info = info.child(note(
@@ -317,28 +314,24 @@ impl GitMasterApp {
                             "—"
                         })))
                         .child(
-                            self.track(
-                                &id,
-                                button(
-                                    id.clone(),
-                                    if initialized {
-                                        "查看"
-                                    } else {
-                                        "查看并初始化"
-                                    },
-                                )
-                                .on_click(cx.listener(
-                                    move |this, _, _, cx| {
-                                        this.begin_select_submodule(
-                                            repo_index,
-                                            module_index,
-                                            relative.clone(),
-                                        );
-                                        this.reload_current_detail(cx);
-                                        cx.notify();
-                                    },
-                                )),
-                            ),
+                            button(
+                                id.clone(),
+                                if initialized {
+                                    "查看"
+                                } else {
+                                    "查看并初始化"
+                                },
+                            )
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.begin_select_submodule(
+                                    repo_index,
+                                    module_index,
+                                    relative.clone(),
+                                );
+                                this.reload_current_detail(cx);
+                                cx.notify();
+                            }))
+                            .into_any_element(),
                         ),
                 );
             }
@@ -362,22 +355,18 @@ impl GitMasterApp {
                     div()
                         .relative()
                         .child(
-                            self.track(
+                            button(
                                 "overview-reference-picker",
-                                button(
-                                    "overview-reference-picker",
-                                    reference
-                                        .map(|(name, _)| name.as_str())
-                                        .unwrap_or("无可比较引用 / 未获取"),
-                                )
-                                .track_focus(&popup.focus)
-                                .on_click(cx.listener(
-                                    |this, _, _, cx| {
-                                        this.overview_ref_picker = !this.overview_ref_picker;
-                                        cx.notify();
-                                    },
-                                )),
-                            ),
+                                reference
+                                    .map(|(name, _)| name.as_str())
+                                    .unwrap_or("无可比较引用 / 未获取"),
+                            )
+                            .track_focus(&popup.focus)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.overview_ref_picker = !this.overview_ref_picker;
+                                cx.notify();
+                            }))
+                            .into_any_element(),
                         )
                         .children(self.overview_ref_picker.then(|| {
                             deferred(
@@ -402,9 +391,8 @@ impl GitMasterApp {
                                                     reference_owner(name, &detail.remotes)
                                                         .map(str::to_owned);
                                                 let id = format!("overview-reference-{name}");
-                                                self.track(
-                                                    &id,
-                                                    button(id.clone(), name).on_click(cx.listener(
+                                                button(id.clone(), name)
+                                                    .on_click(cx.listener(
                                                         move |this, _, window, cx| {
                                                             this.overview_reference =
                                                                 Some(selected.clone());
@@ -417,8 +405,8 @@ impl GitMasterApp {
                                                             );
                                                             cx.notify();
                                                         },
-                                                    )),
-                                                )
+                                                    ))
+                                                    .into_any_element()
                                             },
                                         )),
                                 ),
@@ -452,21 +440,23 @@ impl GitMasterApp {
             .child(note(
                 "基于最近一次 Fetch 的本地远端引用。选择比较远端不会修改上游配置。",
             ))
-            .child(self.track(
-                "overview-history",
-                button("overview-history", "查看提交历史 →").on_click(cx.listener(
-                    |this, _, _, cx| {
+            .child(
+                button("overview-history", "查看提交历史 →")
+                    .on_click(cx.listener(|this, _, _, cx| {
                         this.set_tab(DetailTab::GitLog);
                         cx.notify();
-                    },
-                )),
-            ))
+                    }))
+                    .into_any_element(),
+            )
             .child(heading("file", "操作提示"))
             .child(note(
                 "Fetch 只更新远端引用。切换分支和 Reset 会重新校验本地修改及 Git 操作状态。",
             ));
         div()
             .id("repo-info-scroll")
+            .role(Role::Group)
+            .aria_label(format!("当前分支 {}", detail.current_branch))
+            .accessibility_id("info-content")
             .flex()
             .flex_1()
             .min_h(px(0.0))

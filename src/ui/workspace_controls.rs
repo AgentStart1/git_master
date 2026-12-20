@@ -85,51 +85,47 @@ impl GitMasterApp {
                 ]
                 .into_iter()
                 .map(|(id, label, mode)| {
-                    self.track(
-                        id,
-                        div()
-                            .id(id)
-                            .accessibility_id(id)
-                            .role(Role::Button)
-                            .aria_label(label)
-                            .aria_selected(theme::mode() == mode)
-                            .px(px(8.0))
-                            .py(px(5.0))
-                            .text_size(px(15.0))
-                            .focusable()
-                            .tab_stop(true)
-                            .keyboard_focus(|s| {
-                                s.border_1().border_color(rgb(theme::palette().accent))
-                            })
-                            .active(|s| s.bg(rgb(theme::palette().bg_overlay)))
-                            .cursor_pointer()
-                            .border_b_2()
-                            .border_color(rgb(if theme::mode() == mode {
-                                theme::palette().accent
-                            } else {
-                                theme::palette().bg_surface
-                            }))
-                            .text_color(rgb(if theme::mode() == mode {
-                                theme::palette().text_primary
-                            } else {
-                                theme::palette().text_subtle
-                            }))
-                            .child(label)
-                            .on_click(cx.listener(move |_, _, _, cx| {
-                                theme::set_mode(mode);
-                                cx.refresh_windows();
-                                cx.background_executor()
-                                    .spawn(async {
-                                        if let Err(error) = crate::preferences::save_current() {
-                                            let _ = crate::operation_log::append(&format!(
-                                                "Cannot save appearance preference: {error}"
-                                            ));
-                                        }
-                                    })
-                                    .detach();
-                                cx.notify();
-                            })),
-                    )
+                    div()
+                        .id(id)
+                        .accessibility_id(id)
+                        .role(Role::Button)
+                        .aria_label(label)
+                        .aria_selected(theme::mode() == mode)
+                        .px(px(8.0))
+                        .py(px(5.0))
+                        .text_size(px(15.0))
+                        .focusable()
+                        .tab_stop(true)
+                        .keyboard_focus(|s| s.border_1().border_color(rgb(theme::palette().accent)))
+                        .active(|s| s.bg(rgb(theme::palette().bg_overlay)))
+                        .cursor_pointer()
+                        .border_b_2()
+                        .border_color(rgb(if theme::mode() == mode {
+                            theme::palette().accent
+                        } else {
+                            theme::palette().bg_surface
+                        }))
+                        .text_color(rgb(if theme::mode() == mode {
+                            theme::palette().text_primary
+                        } else {
+                            theme::palette().text_subtle
+                        }))
+                        .child(label)
+                        .on_click(cx.listener(move |_, _, _, cx| {
+                            theme::set_mode(mode);
+                            cx.refresh_windows();
+                            cx.background_executor()
+                                .spawn(async {
+                                    if let Err(error) = crate::preferences::save_current() {
+                                        let _ = crate::operation_log::append(&format!(
+                                            "Cannot save appearance preference: {error}"
+                                        ));
+                                    }
+                                })
+                                .detach();
+                            cx.notify();
+                        }))
+                        .into_any_element()
                 }),
             )
             .into_any_element()
@@ -152,41 +148,37 @@ impl GitMasterApp {
                         .iter()
                         .filter(|repo| matches(repo, "", filter))
                         .count();
-                    self.track(
-                        id,
-                        div()
-                            .id(id)
-                            .accessibility_id(id)
-                            .role(Role::Button)
-                            .aria_label(format!("{label} {count}"))
-                            .aria_selected(self.repo_filter == filter)
-                            .py(px(6.0))
-                            .text_size(px(15.0))
-                            .focusable()
-                            .tab_stop(true)
-                            .keyboard_focus(|s| {
-                                s.border_1().border_color(rgb(theme::palette().accent))
-                            })
-                            .active(|s| s.bg(rgb(theme::palette().bg_overlay)))
-                            .cursor_pointer()
-                            .border_b_2()
-                            .border_color(rgb(if self.repo_filter == filter {
-                                theme::palette().accent
-                            } else {
-                                theme::palette().bg_surface
-                            }))
-                            .text_color(rgb(if self.repo_filter == filter {
-                                theme::palette().text_primary
-                            } else {
-                                theme::palette().text_subtle
-                            }))
-                            .child(format!("{label} {count}"))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.repo_filter = filter;
-                                this.repo_scroll.set_offset(point(px(0.0), px(0.0)));
-                                cx.notify();
-                            })),
-                    )
+                    div()
+                        .id(id)
+                        .accessibility_id(id)
+                        .role(Role::Button)
+                        .aria_label(format!("{label} {count}"))
+                        .aria_selected(self.repo_filter == filter)
+                        .py(px(6.0))
+                        .text_size(px(15.0))
+                        .focusable()
+                        .tab_stop(true)
+                        .keyboard_focus(|s| s.border_1().border_color(rgb(theme::palette().accent)))
+                        .active(|s| s.bg(rgb(theme::palette().bg_overlay)))
+                        .cursor_pointer()
+                        .border_b_2()
+                        .border_color(rgb(if self.repo_filter == filter {
+                            theme::palette().accent
+                        } else {
+                            theme::palette().bg_surface
+                        }))
+                        .text_color(rgb(if self.repo_filter == filter {
+                            theme::palette().text_primary
+                        } else {
+                            theme::palette().text_subtle
+                        }))
+                        .child(format!("{label} {count}"))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.repo_filter = filter;
+                            this.repo_scroll.set_offset(point(px(0.0), px(0.0)));
+                            cx.notify();
+                        }))
+                        .into_any_element()
                 }),
             )
             .into_any_element()

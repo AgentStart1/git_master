@@ -145,14 +145,6 @@ impl WorktreeHost {
         if self.action.mutates() {
             let _ = crate::operation_log::append(&format!("worktree operation={operation} START"));
         }
-        #[cfg(feature = "test-rpc")]
-        if self.action.mutates() {
-            crate::test_rpc::worker_gate::wait("GIT_MASTER_TEST_WORKTREE_GATE");
-        }
-        #[cfg(feature = "test-rpc")]
-        if !self.action.mutates() {
-            crate::test_rpc::worker_gate::wait("GIT_MASTER_TEST_WORKTREE_READ_GATE");
-        }
         let result = execute_document(&self.path, &self.action, renderer);
         if self.action.mutates() {
             let _ = crate::operation_log::append(&format!(

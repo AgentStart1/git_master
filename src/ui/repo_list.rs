@@ -170,40 +170,39 @@ impl GitMasterApp {
                         }),
                     )
                     .child(
-                        self.track(
-                            &format!("repo-{i}-toggle"),
-                            div()
-                                .id(ElementId::Name(format!("repo-{i}-toggle").into()))
-                                .role(Role::Button)
-                                .aria_label(format!("{} 子模块", repo.name))
-                                .aria_expanded(is_expanded)
-                                .w(px(16.0))
-                                .text_size(px(15.0))
-                                .text_color(rgb(theme::palette().text_subtle))
-                                .focusable()
-                                .tab_stop(true)
-                                .keyboard_focus(|s| {
-                                    s.border_1().border_color(rgb(theme::palette().accent))
-                                })
-                                .active(|s| s.bg(rgb(theme::palette().bg_overlay)))
-                                .cursor_pointer()
-                                .on_click(cx.listener(move |this, _event, _window, cx| {
-                                    cx.stop_propagation();
-                                    if this
-                                        .repos
-                                        .get(i)
-                                        .is_some_and(|repo| !repo.submodules.is_empty())
-                                    {
-                                        this.toggle_repo_expanded(i);
-                                        cx.notify();
-                                    }
-                                }))
-                                .child(if has_submodules {
-                                    if is_expanded { "▾" } else { "▸" }
-                                } else {
-                                    ""
-                                }),
-                        ),
+                        div()
+                            .id(ElementId::Name(format!("repo-{i}-toggle").into()))
+                            .accessibility_id(format!("repo-{i}-toggle"))
+                            .role(Role::Button)
+                            .aria_label(format!("{} 子模块", repo.name))
+                            .aria_expanded(is_expanded)
+                            .w(px(16.0))
+                            .text_size(px(15.0))
+                            .text_color(rgb(theme::palette().text_subtle))
+                            .focusable()
+                            .tab_stop(true)
+                            .keyboard_focus(|s| {
+                                s.border_1().border_color(rgb(theme::palette().accent))
+                            })
+                            .active(|s| s.bg(rgb(theme::palette().bg_overlay)))
+                            .cursor_pointer()
+                            .on_click(cx.listener(move |this, _event, _window, cx| {
+                                cx.stop_propagation();
+                                if this
+                                    .repos
+                                    .get(i)
+                                    .is_some_and(|repo| !repo.submodules.is_empty())
+                                {
+                                    this.toggle_repo_expanded(i);
+                                    cx.notify();
+                                }
+                            }))
+                            .child(if has_submodules {
+                                if is_expanded { "▾" } else { "▸" }
+                            } else {
+                                ""
+                            })
+                            .into_any_element(),
                     )
                     .child(
                         div()
@@ -273,66 +272,65 @@ impl GitMasterApp {
                     let collapsed = self.collapsed_repo_groups.contains(&group);
                     let id = format!("repo-group-{group}");
                     items.push(
-                        self.track(
-                            &id,
-                            div()
-                                .id(ElementId::Name(id.clone().into()))
-                                .accessibility_id(id.clone())
-                                .role(Role::Button)
-                                .aria_label(if group {
-                                    "需要关注"
+                        div()
+                            .id(ElementId::Name(id.clone().into()))
+                            .accessibility_id(id.clone())
+                            .role(Role::Button)
+                            .aria_label(if group {
+                                "需要关注"
+                            } else {
+                                "其他仓库"
+                            })
+                            .aria_expanded(!collapsed)
+                            .px(px(16.0))
+                            .pt(px(16.0))
+                            .pb(px(8.0))
+                            .text_size(px(18.0))
+                            .flex()
+                            .items_center()
+                            .gap(px(8.0))
+                            .focusable()
+                            .tab_stop(true)
+                            .keyboard_focus(|s| {
+                                s.border_1().border_color(rgb(theme::palette().accent))
+                            })
+                            .cursor_pointer()
+                            .child(icon(
+                                if collapsed {
+                                    "chevron-right"
+                                } else {
+                                    "chevron-down"
+                                },
+                                16.0,
+                            ))
+                            .child(format!(
+                                "{} ({})",
+                                if group {
+                                    "需要处理"
                                 } else {
                                     "其他仓库"
-                                })
-                                .aria_expanded(!collapsed)
-                                .px(px(16.0))
-                                .pt(px(16.0))
-                                .pb(px(8.0))
-                                .text_size(px(18.0))
-                                .flex()
-                                .items_center()
-                                .gap(px(8.0))
-                                .focusable()
-                                .tab_stop(true)
-                                .keyboard_focus(|s| {
-                                    s.border_1().border_color(rgb(theme::palette().accent))
-                                })
-                                .cursor_pointer()
-                                .child(icon(
-                                    if collapsed {
-                                        "chevron-right"
-                                    } else {
-                                        "chevron-down"
-                                    },
-                                    16.0,
-                                ))
-                                .child(format!(
-                                    "{} ({})",
-                                    if group {
-                                        "需要处理"
-                                    } else {
-                                        "其他仓库"
-                                    },
-                                    self.repos
-                                        .iter()
-                                        .filter(|r| super::workspace_controls::needs_attention(r)
-                                            == group)
-                                        .count()
-                                ))
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    if !this.collapsed_repo_groups.remove(&group) {
-                                        this.collapsed_repo_groups.insert(group);
-                                    }
-                                    cx.notify();
-                                })),
-                        ),
+                                },
+                                self.repos
+                                    .iter()
+                                    .filter(
+                                        |r| super::workspace_controls::needs_attention(r) == group
+                                    )
+                                    .count()
+                            ))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                if !this.collapsed_repo_groups.remove(&group) {
+                                    this.collapsed_repo_groups.insert(group);
+                                }
+                                cx.notify();
+                            }))
+                            .into_any_element(),
                     );
                     last_group = Some(group);
                 }
                 if self.collapsed_repo_groups.contains(&group) {
                     return items;
                 }
-                items.push(self.track(&format!("repo-{i}"), item));
+                items.push(item.into_any_element());
                 if is_expanded {
                     items.extend(repo.submodules.iter().enumerate().map(|(j, submodule)| {
                         let id = format!("repo-{i}-submodule-{j}");
@@ -513,7 +511,7 @@ impl GitMasterApp {
                                 ),
                             );
 
-                        self.track(&id, item)
+                        item.into_any_element()
                     }));
                 }
 
@@ -536,7 +534,7 @@ impl GitMasterApp {
             .children(
                 self.repo_search
                     .clone()
-                    .map(|input| self.track("repo-search", div().child(input))),
+                    .map(|input| div().child(input).into_any_element()),
             )
             .child(self.render_repo_filters(cx));
         let list = div()
@@ -572,32 +570,30 @@ impl GitMasterApp {
                         })
                         .when(!self.repos.is_empty(), |empty| {
                             empty.child(
-                                self.track(
-                                    "repo-clear-filters",
-                                    div()
-                                        .id("repo-clear-filters")
-                                        .accessibility_id("repo-clear-filters")
-                                        .role(Role::Button)
-                                        .aria_label("清空筛选")
-                                        .py(px(10.0))
-                                        .focusable()
-                                        .tab_stop(true)
-                                        .keyboard_focus(|s| {
-                                            s.border_1().border_color(rgb(theme::palette().accent))
-                                        })
-                                        .active(|s| s.bg(rgb(theme::palette().bg_overlay)))
-                                        .cursor_pointer()
-                                        .text_color(rgb(theme::palette().accent))
-                                        .child("清除搜索与筛选")
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            this.repo_filter =
-                                                super::workspace_controls::RepoFilter::All;
-                                            if let Some(input) = &this.repo_search {
-                                                input.update(cx, |input, cx| input.clear(cx));
-                                            }
-                                            cx.notify();
-                                        })),
-                                ),
+                                div()
+                                    .id("repo-clear-filters")
+                                    .accessibility_id("repo-clear-filters")
+                                    .role(Role::Button)
+                                    .aria_label("清空筛选")
+                                    .py(px(10.0))
+                                    .focusable()
+                                    .tab_stop(true)
+                                    .keyboard_focus(|s| {
+                                        s.border_1().border_color(rgb(theme::palette().accent))
+                                    })
+                                    .active(|s| s.bg(rgb(theme::palette().bg_overlay)))
+                                    .cursor_pointer()
+                                    .text_color(rgb(theme::palette().accent))
+                                    .child("清除搜索与筛选")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.repo_filter =
+                                            super::workspace_controls::RepoFilter::All;
+                                        if let Some(input) = &this.repo_search {
+                                            input.update(cx, |input, cx| input.clear(cx));
+                                        }
+                                        cx.notify();
+                                    }))
+                                    .into_any_element(),
                             )
                         })
                         .into_any_element(),
@@ -758,7 +754,7 @@ impl GitMasterApp {
                         this.open_overview_location(path, terminal, cx);
                     }
                 }));
-            self.track(id, button)
+            button.into_any_element()
         });
 
         let menu_panel = div()
@@ -786,37 +782,35 @@ impl GitMasterApp {
             }))
             .children(items)
             .child(
-                self.track(
-                    "ctx-copy-path",
-                    div()
-                        .id("ctx-copy-path")
-                        .accessibility_id("ctx-copy-path")
-                        .role(Role::Button)
-                        .aria_label("复制路径")
-                        .px(px(12.0))
-                        .py(px(6.0))
-                        .focusable()
-                        .tab_stop(true)
-                        .keyboard_focus(|s| s.border_1().border_color(rgb(theme::palette().accent)))
-                        .active(|s| s.bg(rgb(theme::palette().bg_overlay)))
-                        .cursor_pointer()
-                        .border_t_1()
-                        .border_color(rgb(theme::palette().border))
-                        .flex()
-                        .items_center()
-                        .gap(px(10.0))
-                        .child(super::icons::icon("copy", 18.0))
-                        .child("复制仓库路径")
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            if let Some(path) = &copied_path {
-                                cx.write_to_clipboard(ClipboardItem::new_string(
-                                    path.display().to_string(),
-                                ));
-                            }
-                            this.close_context_menu();
-                            cx.notify();
-                        })),
-                ),
+                div()
+                    .id("ctx-copy-path")
+                    .accessibility_id("ctx-copy-path")
+                    .role(Role::Button)
+                    .aria_label("复制路径")
+                    .px(px(12.0))
+                    .py(px(6.0))
+                    .focusable()
+                    .tab_stop(true)
+                    .keyboard_focus(|s| s.border_1().border_color(rgb(theme::palette().accent)))
+                    .active(|s| s.bg(rgb(theme::palette().bg_overlay)))
+                    .cursor_pointer()
+                    .border_t_1()
+                    .border_color(rgb(theme::palette().border))
+                    .flex()
+                    .items_center()
+                    .gap(px(10.0))
+                    .child(super::icons::icon("copy", 18.0))
+                    .child("复制仓库路径")
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if let Some(path) = &copied_path {
+                            cx.write_to_clipboard(ClipboardItem::new_string(
+                                path.display().to_string(),
+                            ));
+                        }
+                        this.close_context_menu();
+                        cx.notify();
+                    }))
+                    .into_any_element(),
             );
 
         Some(deferred(anchored().position(position).child(menu_panel)).into_any_element())

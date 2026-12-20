@@ -2,7 +2,7 @@
 
 ## 检查与产物
 
-[CI 工作流](../.github/workflows/ci.yml)在相关文件变更触发的 `main` 推送和以 `main` 为基准的 PR 中运行。Linux、macOS 和 Windows 检查默认构建和 `test-rpc`。Linux E2E 作业运行驱动单元测试、构建 `test-rpc` 可执行文件并执行 Rust 回归，PR 还在 Xvfb 下串行运行桌面 pytest。即使测试失败，作业也会上传已有的 `test-results/` 诊断产物，保留 7 天。平台依赖和本地验证命令见[桌面测试与覆盖](testing.md)。
+[CI 工作流](../.github/workflows/ci.yml)在相关文件变更触发的 `main` 推送和以 `main` 为基准的 PR 中运行。Linux、macOS 和 Windows 检查默认构建。Linux E2E 作业运行驱动单元测试、构建普通桌面可执行文件并执行 Rust 回归，PR 还在独立 D-Bus 会话与 Xvfb 下通过 AT-SPI串行运行桌面 pytest。即使测试失败，作业也会上传已有的 `test-results/` 诊断产物，保留 7 天。平台依赖和本地验证命令见[桌面测试与覆盖](testing.md)。
 
 ## 发布包
 
@@ -16,7 +16,7 @@
 
 ## CI 缓存基线
 
-保持 push 和 pull-request 路径过滤一致。`main` 作业生产依赖缓存，PR 用完整桌面套件验证变更。`check` 与 `e2e` 作业 ID 属于默认 `Swatinem/rust-cache` 键的一部分，须保留，供 PR 恢复兼容的基准分支缓存。action 还隔离 runner 系统／架构、Rust 工具链和 Cargo 环境。check（生产与 `test-rpc`）、E2E debug（`test-rpc`）及 release 构建使用独立缓存。
+保持 push 和 pull-request 路径过滤一致。`main` 作业生产依赖缓存，PR 用完整桌面套件验证变更。`check` 与 `e2e` 作业 ID 属于默认 `Swatinem/rust-cache` 键的一部分，须保留，供 PR 恢复兼容的基准分支缓存。action 还隔离 runner 系统／架构、Rust 工具链和 Cargo 环境。check、E2E debug及 release 构建使用独立缓存。
 
 缓存命中复用依赖产物，不复用应用 crate 或测试结果；所有验证命令仍执行。稳定工具链更新与依赖变化可能导致未命中。一个 PR 创建的缓存不是另一个 PR 的基线；成功的基准分支运行才是生产者。
 

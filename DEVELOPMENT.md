@@ -10,16 +10,14 @@ sudo apt-get install -y libxcb1-dev libxcb-xkb-dev libxkbcommon-dev \
   libxkbcommon-x11-dev libvulkan-dev libwayland-dev libfontconfig-dev
 ```
 
-安装所需工具和依赖后，运行 `cargo run` 打开应用窗口。
+安装所需工具和依赖后，运行 `cargo run` 打开应用窗口，或用 `cargo run -- PATH` 扫描指定工作区。GPUI 0.3 的宏使用 Rust 1.100 的字符串 API。
 
 ## 常用验证
 
 ```sh
 cargo fmt --check
 cargo check
-cargo check --features test-rpc
 cargo test
-cargo test --features test-rpc
 ```
 
 驱动单元测试需要 Python 3.12+。运行时无需桌面会话。
@@ -44,4 +42,4 @@ python -m pytest tests/unit -q
 | 仓库扫描、详情和历史读取 | [src/git_ops.rs](src/git_ops.rs) |
 | Git 工作树操作与差异预览 | [src/worktree.rs](src/worktree.rs)、[src/diff_preview.rs](src/diff_preview.rs) |
 | 界面及提交画布 | [src/ui](src/ui)、[src/ui/commit_canvas.rs](src/ui/commit_canvas.rs) |
-| 测试专用 RPC 与桌面驱动 | [src/test_rpc](src/test_rpc)、[tests/e2e](tests/e2e) |
+| 系统无障碍与桌面驱动 | [UIA 和 AT-SPI](tests/e2e/accessibility.py)、[tests/e2e](tests/e2e) |

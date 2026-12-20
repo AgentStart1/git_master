@@ -80,31 +80,35 @@ impl GitMasterApp {
                 result.items.len()
             )));
         if !failed.is_empty() {
-            header = header.child(self.track(
-                "batch-retry-failed",
-                batch_button("batch-retry-failed", "仅重试失败项").on_click(cx.listener(
-                    move |this, _, _, cx| {
+            header = header.child(
+                batch_button("batch-retry-failed", "仅重试失败项")
+                    .on_click(cx.listener(move |this, _, _, cx| {
                         this.start_batch_host(BatchHost::retry(action, failed.clone()), action, cx)
-                    },
-                )),
-            ));
+                    }))
+                    .into_any_element(),
+            );
         }
         header = header
-            .child(self.track(
-                "batch-copy",
-                batch_button("batch-copy", "复制结果").on_click(move |_, _, cx| {
-                    cx.write_to_clipboard(ClipboardItem::new_string(copied.clone()))
-                }),
-            ))
-            .child(self.track(
-                "batch-collapse",
-                batch_button("batch-collapse", "收起").on_click(cx.listener(|this, _, _, cx| {
-                    this.status_expanded = false;
-                    cx.notify();
-                })),
-            ));
+            .child(
+                batch_button("batch-copy", "复制结果")
+                    .on_click(move |_, _, cx| {
+                        cx.write_to_clipboard(ClipboardItem::new_string(copied.clone()))
+                    })
+                    .into_any_element(),
+            )
+            .child(
+                batch_button("batch-collapse", "收起")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.status_expanded = false;
+                        cx.notify();
+                    }))
+                    .into_any_element(),
+            );
         let mut body = div()
             .id("batch-results")
+            .role(Role::Group)
+            .aria_label("批量操作结果")
+            .accessibility_id("batch-results")
             .flex()
             .flex_col()
             .max_h(px(360.0))
@@ -163,53 +167,51 @@ impl GitMasterApp {
                 .text_size(px(16.0));
             row = row
                 .child(
-                    self.track(
-                        &details_id,
-                        div()
-                            .id(ElementId::Name(details_id.clone().into()))
-                            .w(px(328.0))
-                            .flex_shrink_0()
-                            .flex()
-                            .items_center()
-                            .gap(px(10.0))
-                            .focusable()
-                            .tab_stop(true)
-                            .cursor_pointer()
-                            .children(failed.then(|| {
-                                super::icons::icon(
-                                    if expanded {
-                                        "chevron-down"
-                                    } else {
-                                        "chevron-right"
-                                    },
-                                    16.0,
-                                )
-                            }))
-                            .child(super::icons::icon("folder", 18.0))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .overflow_hidden()
-                                    .whitespace_nowrap()
-                                    .text_ellipsis()
-                                    .child(
-                                        path.file_name()
-                                            .unwrap_or(path.as_os_str())
-                                            .to_string_lossy()
-                                            .into_owned(),
-                                    ),
+                    div()
+                        .id(ElementId::Name(details_id.clone().into()))
+                        .w(px(328.0))
+                        .flex_shrink_0()
+                        .flex()
+                        .items_center()
+                        .gap(px(10.0))
+                        .focusable()
+                        .tab_stop(true)
+                        .cursor_pointer()
+                        .children(failed.then(|| {
+                            super::icons::icon(
+                                if expanded {
+                                    "chevron-down"
+                                } else {
+                                    "chevron-right"
+                                },
+                                16.0,
                             )
-                            .tooltip(super::tooltip::text(path.display().to_string()))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                if failed {
-                                    if !this.batch_expanded.remove(&index) {
-                                        this.batch_expanded.insert(index);
-                                    }
+                        }))
+                        .child(super::icons::icon("folder", 18.0))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .overflow_hidden()
+                                .whitespace_nowrap()
+                                .text_ellipsis()
+                                .child(
+                                    path.file_name()
+                                        .unwrap_or(path.as_os_str())
+                                        .to_string_lossy()
+                                        .into_owned(),
+                                ),
+                        )
+                        .tooltip(super::tooltip::text(path.display().to_string()))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if failed {
+                                if !this.batch_expanded.remove(&index) {
+                                    this.batch_expanded.insert(index);
                                 }
-                                cx.notify();
-                            })),
-                    ),
+                            }
+                            cx.notify();
+                        }))
+                        .into_any_element(),
                 )
                 .child(
                     div()
@@ -268,10 +270,9 @@ impl GitMasterApp {
                                 .font_family("Consolas")
                                 .child(crate::operation_log::redact(error)),
                         )
-                        .child(self.track(
-                            &open_id,
-                            batch_button(open_id.clone(), "打开仓库").on_click(cx.listener(
-                                move |this, _, _, cx| {
+                        .child(
+                            batch_button(open_id.clone(), "打开仓库")
+                                .on_click(cx.listener(move |this, _, _, cx| {
                                     if let Some(index) =
                                         this.repos.iter().position(|r| r.path == open_path)
                                     {
@@ -279,25 +280,24 @@ impl GitMasterApp {
                                         this.reload_current_detail(cx);
                                         cx.notify();
                                     }
-                                },
-                            )),
-                        ))
-                        .child(self.track(
-                            &retry_id,
-                            batch_button(retry_id.clone(), "重试").on_click(cx.listener(
-                                move |this, _, _, cx| {
+                                }))
+                                .into_any_element(),
+                        )
+                        .child(
+                            batch_button(retry_id.clone(), "重试")
+                                .on_click(cx.listener(move |this, _, _, cx| {
                                     this.start_batch_host(
                                         BatchHost::retry(action, vec![retry.clone()]),
                                         action,
                                         cx,
                                     )
-                                },
-                            )),
-                        )),
+                                }))
+                                .into_any_element(),
+                        ),
                 );
             }
         }
-        self.track("batch-results", body).into_any_element()
+        body.into_any_element().into_any_element()
     }
     pub(super) fn confirm_batch_switch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.busy || self.scanning || self.repos.is_empty() {
@@ -337,8 +337,12 @@ impl GitMasterApp {
 }
 
 fn batch_button(id: impl Into<SharedString>, label: &str) -> Stateful<Div> {
+    let id = id.into();
     div()
-        .id(ElementId::Name(id.into()))
+        .id(ElementId::Name(id.clone()))
+        .role(Role::Button)
+        .aria_label(label.to_owned())
+        .accessibility_id(id)
         .px(px(12.0))
         .py(px(5.0))
         .border_1()

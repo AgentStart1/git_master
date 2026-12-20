@@ -22,9 +22,9 @@ def test_failed_branch_delete_retains_visible_history_then_retry_succeeds(app_fa
     app.click("log-branch-feature")
     app.wait(lambda t: status(t) == "Git Log updated" and "Unmerged feature history" in text(find(t, "log-list") or {}))
     app.click("log-delete-feature")
-    tree = app.wait(lambda t: app.idle(t) and find(t, "blocked-context"), "unmerged deletion blocked")
+    tree = app.wait(lambda t: app.idle(t) and find(t, "blocked-dialog"), "unmerged deletion blocked")
     assert "Branch deletion blocked" in status(tree)
-    assert not find(tree, "test-prompt")
+    assert not find(tree, "confirmation")
     app.click("blocked-close")
     assert git(repo, "rev-parse", "--verify", "feature").strip()
     assert "Unmerged feature history" in text(find(app.tree(), "log-list")), "failure must retain visible branch history"
@@ -73,7 +73,7 @@ def test_stash_delete_cancel_has_new_result_and_retry_works(app_factory, isolate
     app.tab("stash")
     app.click(f"stash-show-{oid}")
     app.click(f"stash-drop-{oid}")
-    app.wait(lambda t: find(t, "test-prompt"))
+    app.wait(lambda t: find(t, "confirmation"))
     revision = app.tree()["state"]["status_revision"]
     app.prompt(False)
     assert app.tree()["state"]["status_revision"] > revision, "cancel cannot reuse a previous result"

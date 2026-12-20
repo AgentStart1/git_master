@@ -14,6 +14,15 @@ class Control:
     parent: object = None
     window: object = None
 
+    def live_bounds(self):
+        """Re-read desktop coordinates after a move, without enumerating a new tree."""
+        if sys.platform == "win32":
+            rect = self.native.element_info.element.CurrentBoundingRectangle
+            return rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
+        import pyatspi
+        rect = self.native.queryComponent().getExtents(pyatspi.DESKTOP_COORDS)
+        return rect.x, rect.y, rect.width, rect.height
+
     @property
     def enabled(self):
         if sys.platform == "win32":

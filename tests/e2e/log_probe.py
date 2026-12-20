@@ -38,9 +38,7 @@ class LogProbe:
         self.viewport = nodes["logs-viewport"].native
         logs.expected_window = nodes["logs-status"].window
         assert all(n.window == logs.expected_window for n in nodes.values())
-        x, y, w, h = nodes["logs-refresh"].bounds
-        assert w > 0 and h > 0
-        self.point = (x + w // 2, y + h // 2)
+        self.refresh = nodes["logs-refresh"]
         logs.probe = self
 
     def record(self, event, **fields):
@@ -51,8 +49,9 @@ class LogProbe:
 
     def click(self):
         import pyautogui
+        point = self.logs.screen_point("logs-refresh", self.refresh.live_bounds())
         self.record("click")
-        pyautogui.click(*self.point, _pause=False)
+        pyautogui.click(*point, _pause=False)
 
     def sample(self, viewport=False):
         before = live_description(self.status)

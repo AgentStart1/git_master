@@ -24,3 +24,5 @@ gpui = { version = "0.3.0", features = ["test-support"] }
 # Backport AccessKit #788 until gpui_platform_linux accepts the fixed adapter.
 [patch.crates-io]
 accesskit_atspi_common = { path = "vendor/accesskit_atspi_common" }
+# Publish X11 client geometry until GPUI updates AccessKit on init and ConfigureNotify.
+gpui_platform_linux = { path = "vendor/gpui_platform_linux" }

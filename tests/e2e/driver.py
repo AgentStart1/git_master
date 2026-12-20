@@ -192,11 +192,17 @@ class App:
         pyautogui.PAUSE = 0.05
         tree = self.wait(lambda tree: (node := find(tree, node_id)) and (scroll or node.get("interactive")) and node.get("bounds"), f"clickable {node_id}")
         bounds = find(tree, node_id)["bounds"]
+        return self.screen_point(node_id, (bounds["x"], bounds["y"], bounds["width"], bounds["height"]), fraction)
+
+    def screen_point(self, node_id, bounds, fraction=(0.5, 0.5)):
+        # UIA and AT-SPI DESKTOP_COORDS already include the client origin.
+        left, top, w, h = bounds
+        assert w > 0 and h > 0, f"{node_id} has no clickable bounds"
         x, y, width, height = self.window_geometry()
-        local_x = bounds["x"] + bounds["width"] * fraction[0]
-        local_y = bounds["y"] + bounds["height"] * fraction[1]
-        assert x <= local_x < x + width and y <= local_y < y + height, f"{node_id} outside viewport"
-        return round(local_x), round(local_y)
+        px = round(left + w * fraction[0])
+        py = round(top + h * fraction[1])
+        assert x <= px < x + width and y <= py < y + height, f"{node_id} outside viewport"
+        return px, py
 
     def click(self, node_id, *, button="left", await_operation=True):
         import pyautogui

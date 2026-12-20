@@ -103,3 +103,33 @@ def test_empty_workspace_menu_action_waits_for_its_dismissal(monkeypatch, action
     monkeypatch.setitem(sys.modules, "pyautogui", SimpleNamespace(click=click))
     app.click(action)
     assert not app.node(action).get("bounds"), "next action must observe a closed menu"
+
+
+@pytest.mark.parametrize("origin", [(0, 0), (80, 120), (80, 88), (-400, 100)])
+def test_live_desktop_bounds_move_once_with_window(monkeypatch, origin):
+    from log_probe import LogProbe
+
+    app = App.__new__(App)
+    button = {"interactive": True, "id": "logs-refresh"}
+    app.wait = lambda predicate, description: button
+    probe = LogProbe.__new__(LogProbe)
+    probe.logs = app
+    probe.record = lambda event: None
+    clicks = []
+    monkeypatch.setitem(sys.modules, "pyautogui", SimpleNamespace(
+        click=lambda *point, **kwargs: clicks.append(point)))
+    probe.refresh = SimpleNamespace(live_bounds=lambda: tuple(button["bounds"].values()))
+    for x, y in (origin, (origin[0] + 45, origin[1] - 25)):
+        app.window_geometry = lambda: (x, y, 400, 320)
+        button["bounds"] = dict(x=x + 40, y=y + 10, width=60, height=28)
+        assert app.point("logs-refresh") == (x + 70, y + 24)
+        probe.click()
+        assert clicks[-1] == (x + 70, y + 24)
+    assert len(clicks) == 2
+
+
+def test_rounded_pointer_cannot_leave_client():
+    app = App.__new__(App)
+    app.window_geometry = lambda: (40, 30, 100, 90)
+    with pytest.raises(AssertionError, match="outside viewport"):
+        app.screen_point("edge", (139, 30, 1, 10))

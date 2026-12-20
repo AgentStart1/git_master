@@ -4,7 +4,7 @@ from test_log_rotation import assert_result
 from test_logs import tail_inside
 
 
-@pytest.mark.parametrize("scale", [1, 1.25, 1.5, 2])
+@pytest.mark.parametrize("scale", [1, 1.25, 1.5, 1.75, 2])
 def test_physical_tail_rounding_and_minimum_visible_height(scale):
     viewport = dict(y=30, height=100 * scale)
     row = dict(y=30 + 80 * scale, height=20 * scale)
@@ -17,6 +17,11 @@ def test_physical_tail_rounding_and_minimum_visible_height(scale):
     row.update(y=30, height=19 * scale)
     assert tail_inside(viewport, row, scale)
     assert not tail_inside(viewport, row, scale, 19.2)
+
+
+def test_175_percent_equal_and_overflow_edges():
+    assert tail_inside(dict(y=464, height=454), dict(y=873, height=45), 1.75)
+    assert not tail_inside(dict(y=464, height=460), dict(y=471, height=454), 1.75)
 
 
 def test_one_device_pixel_beyond_the_real_clip_is_rejected():

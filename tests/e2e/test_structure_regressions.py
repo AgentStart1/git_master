@@ -42,7 +42,7 @@ def test_remote_menu_action_survives_held_mouse_press(app_factory, isolated_git,
 
 @pytest.mark.p1
 @pytest.mark.parametrize("kind", ["file", "stash"])
-def test_new_preview_target_hides_old_content_while_read_is_held(app_factory, isolated_git, monkeypatch, kind):
+def test_new_preview_target_hides_old_content_while_read_is_held(app_factory, isolated_git, kind):
     from file_lease import hold_open
     root = isolated_git / "workspace"
     repo = make_repo(root / "project")

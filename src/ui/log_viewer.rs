@@ -170,7 +170,7 @@ impl LogsWindow {
             }
         }));
     }
-    fn render_logs(&self, scale: f32, cx: &mut Context<'_, Self>) -> AnyElement {
+    fn render_logs(&self, cx: &mut Context<'_, Self>) -> AnyElement {
         let state = &self.viewer.state;
         let refresh = if self.manual_requested {
             "手动刷新已排队"
@@ -387,12 +387,8 @@ impl LogsWindow {
                             cx.stop_propagation();
                         })
                 }));
-            let measured = if index + 1 == rows.len() {
-                tail_bounds.clone()
-            } else {
-                Default::default()
-            };
-            super::log_geometry::list_bounds(row, measured, scale).into_any_element()
+            let measured = (index + 1 == rows.len()).then(|| tail_bounds.clone());
+            super::log_geometry::list_bounds(row, measured).into_any_element()
         })
         .size_full();
         div()
@@ -606,8 +602,7 @@ impl LogsWindow {
                             })
                             .size_full()
                             .child(content),
-                        Default::default(),
-                        scale,
+                        None,
                     ))
                     .into_any_element(),
             )
@@ -834,7 +829,7 @@ impl Render for LogsWindow {
                             .into_any_element(),
                     ),
             )
-            .child(self.render_logs(window.scale_factor(), cx));
+            .child(self.render_logs(cx));
         self.frame_revision += 1;
         let frame_revision = self.frame_revision;
         let input_revision = self.input_revision;

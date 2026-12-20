@@ -37,7 +37,7 @@
 | `history_loading / canvas_automatically_expands_when_panned_near_history_end` | — | 平移自动加载 | `cancellation_and_duplicate_requests_cannot_publish_over_a_new_load` | 实际平移、触边和绘制 |
 | `log_geometry / small_downward_scroll_after_pausing_initial_read_does_not_follow` | — | 初始暂停 | `paused_frames_survive_polling_reflow_and_reversed_scroll` | 真实滚轮和顶部几何 |
 | `log_geometry / paused_wrapped_row_keeps_reading_fraction_across_width_changes` | — | 换行锚点 | `paused_frames_survive_polling_reflow_and_reversed_scroll` | 跨宽度重排、行高与位置 |
-| `log_geometry / following_resizes_keep_the_actual_tail_visible_without_new_reads` | — | 尾部跟随 | `paused_frames_survive_polling_reflow_and_reversed_scroll`、`list_projection_preserves_device_edges_and_fractional_positions` | 原生窗身份、根矩形、DPI 及行与视口同次夹读，真实窗口大小和末行裁剪 |
+| `log_geometry / following_resizes_keep_the_actual_tail_visible_without_new_reads` | — | 尾部跟随 | `paused_frames_survive_polling_reflow_and_reversed_scroll`、`list_projection_preserves_device_edges_and_fractional_positions`、`list_projection_from_prepaint_at_fractional_scale`（含 175% 同底与越界） | 原生窗身份、根矩形、DPI 及行与视口同次夹读，真实窗口大小和末行裁剪 |
 | `log_geometry / rapid_wheel_reversals_keep_last_upward_intent_and_buffered_position` | — | 滚轮反转 | `paused_frames_survive_polling_reflow_and_reversed_scroll` | 连续滚轮输入、缓冲与屏幕位置 |
 | `log_geometry / tail_in_padding_is_not_reported_as_visible` | — | 内边距 | `test_physical_tail_rounding_and_minimum_visible_height` | 裁剪区域和尾行像素边界 |
 | `log_rotation / rotation_replaces_the_tail_and_preserves_follow_mode` | following / paused × rename、copy-truncate、Linux new-year 或 Windows atomic-replace | 轮转与暂停 | `rotation_first_frame_and_resume` | 实际文件替换、滚轮锚点、末行、Linux 进程时钟 |

@@ -141,7 +141,7 @@ def test_native_workspace_picker_cancel_and_switch_clear_previous_selection(app_
 
 @pytest.mark.p1
 @pytest.mark.skipif(sys.platform != "win32", reason="Native folder dialog automation currently Windows-only")
-def test_cancelling_workspace_picker_does_not_cancel_inflight_scan(app_factory, isolated_git, monkeypatch):
+def test_cancelling_workspace_picker_does_not_cancel_inflight_scan(app_factory, isolated_git):
     import pyautogui
     root = isolated_git / "workspace"
     from file_lease import hold_open

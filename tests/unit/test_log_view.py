@@ -4,7 +4,6 @@ from types import SimpleNamespace
 
 import pytest
 
-from driver import find
 import log_view
 import test_logs as logs
 
@@ -21,6 +20,7 @@ def frame():
             "logs-copy", "logs-row-0")
     nodes = {key: dict(id=key, bounds=dict(x=5, y=10, width=200, height=30)) for key in keys}
     nodes["logs-row-0"].update(text="row", description="日志末尾")
+    nodes["logs-viewport"]["painted_rows"] = 1
     return nodes
 
 
@@ -29,6 +29,10 @@ def observer(monkeypatch, samples):
     probe = SimpleNamespace(closed=False, interruptions=0, events=events,
                             call=lambda stage, api, op, index=None: op(),
                             record=lambda kind, **data: events.append((kind, data)))
+    def check():
+        assert not probe.closed, "closed"
+    probe.check_window = check
+    probe.logs = SimpleNamespace(scale=lambda: 1)
     readings = iter(samples)
 
     def display(_, trace, *, paired):
@@ -44,14 +48,14 @@ def observer(monkeypatch, samples):
 def test_three_crossings_keep_the_same_painted_display(monkeypatch):
     probe = observer(monkeypatch, [(stamp(i), DISPLAY) for i in (1, 2, 2, 3, 3, 4)])
     for i in (2, 3, 4):
-        tree = log_view.stable_view(probe)
-        assert logs.log_state(tree)["refresh"] == stamp(i)
-        assert logs.log_state(tree)["truncated"]
+        tree = log_view.stable_view(probe, paint=True)
+        assert tree.refresh == stamp(i)
+        assert tree.data.truncated
         assert logs.anchor(tree) == (0, "row", 10)
     assert probe.interruptions == 0
     probe.closed = True
     with pytest.raises(AssertionError, match="closed"):
-        log_view.stable_view(probe)
+        log_view.stable_view(probe, paint=True)
 
 
 @pytest.mark.parametrize("change", [
@@ -62,7 +66,7 @@ def test_three_crossings_keep_the_same_painted_display(monkeypatch):
 def test_no_blending_displays(monkeypatch, change):
     probe = observer(monkeypatch, [(stamp(1), DISPLAY), (stamp(2), replace(DISPLAY, **change))])
     with pytest.raises(OSError, match="display changed"):
-        log_view.stable_view(probe)
+        log_view.stable_view(probe, paint=True)
     assert probe.interruptions == 1
     event, = probe.events
     assert event[1]["stamps"] == [stamp(1)] * 2 + [stamp(2)] * 2
@@ -72,10 +76,10 @@ def test_no_blending_displays(monkeypatch, change):
 def test_blocked_view_does_not_require_completion(monkeypatch):
     loading = ("正在自动读取", replace(DISPLAY, path=""))
     probe = observer(monkeypatch, [loading, loading, loading, (stamp(2), DISPLAY)])
-    state = logs.log_state(log_view.stable_view(probe))
-    assert state["phase"] == "loading" and not state["completed"]
+    view = log_view.stable_view(probe, paint=True)
+    assert not view.data.path and not view.completed
     with pytest.raises(OSError, match="incompatible"):
-        log_view.stable_view(probe)
+        log_view.stable_view(probe, paint=True)
 
 
 @pytest.mark.parametrize("windows", [True, False])
@@ -113,32 +117,32 @@ def test_anchor_requires_continuous_two_seconds(monkeypatch, gap):
         for i, now in enumerate([0, 1.9, 2.1, 4.0, 4.2]):
             sample = frame()
             sample["logs-row-0"]["description"] = ""
-            tree = log_view.assemble(sample, stamp(i + 1), DISPLAY)
-            tree["scale"] = 1
+            tree = log_view.View(DISPLAY, stamp(i + 1), False, 1)
+            tree.measure(sample, ["row", "next"])
             if i == 1:
                 if gap == "interrupt":
                     probe.interruptions += 1
                     continue
                 if gap == "follow":
-                    logs.log_state(tree)["following"] = True
+                    tree.data = replace(DISPLAY, viewport="跟随中")
                 if gap == "end":
-                    tree["children"].append(dict(find(tree, "logs-row-0"), id="logs-end"))
+                    tree.end = tree.anchor
                 if gap == "missing":
-                    find(tree, "logs-visible-anchor")["id"] = "absent"
+                    tree.anchor = None
                 if gap == "body":
-                    find(tree, "logs-content")["text"] = "another display"
+                    tree.data = replace(DISPLAY, body="another display")
                 if gap == "position":
-                    find(tree, "logs-visible-anchor")["bounds"]["y"] += 1
+                    tree.anchor["bounds"]["y"] += 1
             results.append(predicate(tree))
         assert results == [False] * (len(results) - 1) + [True]
 
-    logs.settled_paused_scroll(SimpleNamespace(probe=probe, wait=wait))
+    logs.settled_paused_scroll(SimpleNamespace(probe=probe, paint=wait))
 
 def test_stale_rows_cannot_be_used_for_current_display():
     with pytest.raises(OSError, match="painted row"):
-        log_view.verify_rows(frame(), "replacement")
+        log_view.verify_rows(frame(), ["replacement"])
     with pytest.raises(OSError, match="last row"):
-        log_view.verify_rows(frame(), "row\nnext")
+        log_view.verify_rows(frame(), ["row", "next"])
 
 
 def test_root_and_binding_skip_rows_and_reject_a_replacement(monkeypatch):
@@ -161,13 +165,17 @@ def test_publication_does_not_enumerate_old_rows(monkeypatch):
     probe = observer(monkeypatch, [(stamp(1), DISPLAY)])
     monkeypatch.setattr(log_view, "geometry", lambda *_: pytest.fail("premature list read"))
     assert log_view.stable_view(probe, marker="replacement", published=True) is None
+    probe = observer(monkeypatch, [(stamp(1), DISPLAY)])
+    monkeypatch.setattr(log_view, "geometry", lambda *_: pytest.fail("publication read geometry"))
+    view = log_view.stable_view(probe, marker="row", published=True)
+    assert view.completed and view.data == DISPLAY and view.viewport is None
 
 
 def test_settling_does_not_claim_a_completion(monkeypatch):
     probe = observer(monkeypatch, [("正在自动读取", DISPLAY), (stamp(3), DISPLAY)])
-    tree = log_view.stable_view(probe, settling=True)
+    tree = log_view.stable_view(probe, settling=True, paint=True)
     assert logs.anchor(tree) == (0, "row", 10)
-    assert not logs.log_state(tree)["completed"]
+    assert not tree.completed
 
 
 def measured(index, y, text):
@@ -243,9 +251,8 @@ def test_atspi_withdrawal_discards_frame_and_reacquires_both_lists(monkeypatch):
     # Use the real geometry path with only the native adapters replaced.
     monkeypatch.setattr(log_view, "geometry", real_geometry)
     with pytest.raises(log_view.InterruptedView, match="removed"):
-        log_view.stable_view(probe)
+        log_view.stable_view(probe, paint=True)
     assert probe.interruptions == 1 and probe.events[0][1]["stage"] == "geometry"
-    tree = log_view.stable_view(probe)
-    tree["scale"] = 1
+    tree = log_view.stable_view(probe, paint=True)
     assert logs.end_visible(tree)
     assert len({id(n) for n in calls}) == 3

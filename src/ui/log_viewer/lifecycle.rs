@@ -189,13 +189,13 @@ mod tests {
     use super::{GitMasterApp, LogsWindow, LogsWindowState, Phase, WindowHandle};
     use gpui::{AppContext, Empty, Entity, TestAppContext};
 
-    // Window handles are non-owning IDs. These tests exercise the handoff without a desktop.
     fn hold(view: &mut LogsWindow) -> futures_channel::oneshot::Sender<()> {
         let (send, receive) = futures_channel::oneshot::channel();
         assert!(view.delivery.replace(receive).is_none());
         send
     }
 
+    // Window handles are non-owning IDs. These tests exercise the handoff without a desktop.
     fn handle(id: u64) -> WindowHandle<LogsWindow> {
         WindowHandle::new(id.into())
     }
@@ -841,9 +841,18 @@ mod tests {
             v.refresh(false, cx);
         });
         w.run_until_parked();
-        for width in [600., 1100., 750.] {
+        for (scale, width, height) in [
+            (2., 600., 450.),
+            (2., 1100., 450.),
+            (2., 750., 450.),
+            (1.25, 649.6, 500.),
+            (1.25, 1100., 649.6),
+            (1.25, 750.4, 500.),
+            (1.25, 1000., 700.),
+        ] {
+            w.simulate_scale_factor_change(scale);
             let frame = logs.read_with(w, |v, _| v.frame_revision);
-            w.simulate_resize(size(px(width), px(450.)));
+            w.simulate_resize(size(px(width), px(height)));
             w.run_until_parked();
             logs.read_with(w, |v, _| {
                 assert!(v.frame_revision > frame && v.viewer.following);

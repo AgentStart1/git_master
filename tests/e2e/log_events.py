@@ -11,9 +11,8 @@ def subscribe(probe):
     wake = threading.Event()
     status = probe.status
 
-    def received(prop, payload, stamp, name):
-        probe.record("notification", prop=prop, payload=revision(str(getattr(payload, "value", payload))),
-                     live=revision(stamp or ""), error="Cannot read" in (name or ""))
+    def received(prop, payload):
+        probe.record("notification", prop=prop, payload=revision(str(getattr(payload, "value", payload))))
         wake.set()
 
     if sys.platform == "win32":
@@ -32,7 +31,7 @@ def subscribe(probe):
 
             def HandlePropertyChangedEvent(self, sender, prop, value):
                 if tuple(sender.GetRuntimeId()) == runtime_id:
-                    received(prop, value, sender.GetCurrentPropertyValue(30159), sender.CurrentName)
+                    received(prop, value)
                 return 0
 
         def listen():
@@ -45,8 +44,11 @@ def subscribe(probe):
             ui.AddPropertyChangedEventHandlerNativeArray(root, 7, None, handler, props, len(props))
 
             def remove():
-                ui.RemovePropertyChangedEventHandler(root, handler)
-                comtypes.CoUninitialize()
+                try:
+                    ui.RemovePropertyChangedEventHandler(root, handler)
+                    probe.record("unsubscribed")
+                finally:
+                    comtypes.CoUninitialize()
             return remove
 
         pool = probe.logs.listeners.enter_context(ThreadPoolExecutor(max_workers=1))

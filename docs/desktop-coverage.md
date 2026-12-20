@@ -1,6 +1,6 @@
 # 桌面用例与分层验证
 
-以下按迁移前 97 个测试函数列出 159 个参数项。用例名省略文件和函数的 `test_` 前缀。参数按 pytest 的 ID 顺序列出，同一行的每个参数都适用该行的覆盖说明。表中“仅进程内”表示原用例已移除，其他行保留系统验证。首次迁移后收集 101 项，增加长短父目录交叉检查和独立窄窗检查后收集 103 项，具体可执行数量受平台限制。
+以下以分层迁移前的 97 个测试函数和当时收集的 159 个参数项为索引。上游四个日志文件共 19 个函数，另增迟读拒绝和有界尾部。原 `closed_window_snapshot_arrives_after_reopened_window_is_ready` 拆为投递取消回归和系统阻塞重开，原 `missing_new_day_file_then_automatic_writer_uses_new_date` 对应下表分平台缺日测试。用例名省略文件和函数的 `test_` 前缀。参数按 pytest 的 ID 顺序列出，同一行的每个参数都适用该行的覆盖说明。表中“仅进程内”表示原用例已移除，其他行保留系统验证。首次迁移后收集 101 项，增加长短父目录交叉检查和独立窄窗检查后收集 103 项，具体可执行数量受平台限制。
 
 - 以 `cargo test --locked` 运行。组件入口在 `src/ui/component_tests/`，日志入口在 `src/ui/log_viewer/lifecycle.rs`。名称可传给 cargo test 过滤。驱动自身的采样边界与坐标换算由 `python -m pytest tests/unit` 验证。
 - 系统层使用 Windows UIA 或 Linux X11 AT-SPI。Windows 独有原生目录对话框、标题栏拖动、工作区菜单按住用例，Linux 独有 X11 移窗。轮转参数 Windows 使用 atomic-replace 和 archive，Linux 对应 new-year。窗口缩放、滚轮、文件锁、目录链接、剪贴板以及系统动作分别走平台实现。
@@ -35,16 +35,16 @@
 | `focus_visibility / pointer_hides_ring_and_keyboard_navigation_restores_it` | main-dark-accent0、main-light-accent1、logs-dark-accent0、logs-light-accent1 | 焦点环 | `navigation_enables_focus_rings_but_typing_or_modifiers_do_not` | 明暗主题、双窗焦点环像素 |
 | `history_loading / branch_history_expands_past_200_without_moving_canvas` | — | 历史展开 | `each_tip_survives_and_expansion_reaches_history_past_200`、`expanding_history_preserves_existing_nodes_pan_zoom_and_dragged_positions` | 真实拖拽缩放后的屏幕位置 |
 | `history_loading / canvas_automatically_expands_when_panned_near_history_end` | — | 平移自动加载 | `cancellation_and_duplicate_requests_cannot_publish_over_a_new_load` | 实际平移、触边和绘制 |
-| `log_geometry / small_downward_scroll_after_pausing_initial_read_does_not_follow` | — | 初始暂停 | — | 真实滚轮和顶部几何 |
-| `log_geometry / paused_wrapped_row_keeps_reading_fraction_across_width_changes` | — | 换行锚点 | — | 跨宽度重排、行高与位置 |
-| `log_geometry / following_resizes_keep_the_actual_tail_visible_without_new_reads` | — | 尾部跟随 | — | 真实窗口大小与绘制裁剪 |
-| `log_geometry / rapid_wheel_reversals_keep_last_upward_intent_and_buffered_position` | — | 滚轮反转 | — | 连续滚轮输入、缓冲与屏幕位置 |
-| `log_geometry / tail_in_padding_is_not_reported_as_visible` | — | 内边距 | — | 裁剪区域和尾行像素边界 |
-| `log_rotation / rotation_replaces_the_tail_and_preserves_follow_mode` | following-rename、following-copy-truncate、following-atomic-replace、paused-rename、paused-copy-truncate、paused-atomic-replace | 轮转与暂停 | `rotation_first_frame_and_resume` | 实际文件替换、滚轮锚点、末行、Linux 进程时钟 |
-| `log_rotation / missing_daily_file_then_automatic_writer_recovers` | archive | 缺失文件与写入 | `daily_path_switches_at_local_midnight_across_year_and_leap_day`、`missing_is_empty_but_invalid_path_is_an_error` | 系统禁用态、实际日志写入和日期环境 |
+| `log_geometry / small_downward_scroll_after_pausing_initial_read_does_not_follow` | — | 初始暂停 | `paused_frames_survive_polling_reflow_and_reversed_scroll` | 真实滚轮和顶部几何 |
+| `log_geometry / paused_wrapped_row_keeps_reading_fraction_across_width_changes` | — | 换行锚点 | `paused_frames_survive_polling_reflow_and_reversed_scroll` | 跨宽度重排、行高与位置 |
+| `log_geometry / following_resizes_keep_the_actual_tail_visible_without_new_reads` | — | 尾部跟随 | `paused_frames_survive_polling_reflow_and_reversed_scroll` | 真实窗口大小与绘制裁剪 |
+| `log_geometry / rapid_wheel_reversals_keep_last_upward_intent_and_buffered_position` | — | 滚轮反转 | `paused_frames_survive_polling_reflow_and_reversed_scroll` | 连续滚轮输入、缓冲与屏幕位置 |
+| `log_geometry / tail_in_padding_is_not_reported_as_visible` | — | 内边距 | `test_physical_tail_rounding_and_minimum_visible_height` | 裁剪区域和尾行像素边界 |
+| `log_rotation / rotation_replaces_the_tail_and_preserves_follow_mode` | following / paused × rename、copy-truncate、Linux new-year 或 Windows atomic-replace | 轮转与暂停 | `rotation_first_frame_and_resume` | 实际文件替换、滚轮锚点、末行、Linux 进程时钟 |
+| `log_rotation / missing_daily_file_then_automatic_writer_recovers` | Linux new-year / Windows archive | 缺失文件与写入 | `daily_path_switches_at_local_midnight_across_year_and_leap_day`、`missing_is_empty_but_invalid_path_is_an_error` | 系统禁用态、实际日志写入和日期环境 |
 | `log_rotation / oversized_final_entry_remains_readable_and_followed` | unicode、ascii | 大尾行 | `interrupted_log_frames` | 长文本的系统属性和真实按钮、尾部布局 |
 | `log_rotation / late_observer_cannot_accept_recovery_as_first_read` | — | 迟读不能替代错误 | `real_reads_coalesce_and_preserve_the_first_rotation_result` | 系统首读错误和迟读拒绝 |
-| `log_rotation / snapshot_across_refresh` | unicode、rows | 跨轮中断 | `interrupted_log_frames`、`test_compact_snapshot_restarts_after_interrupted_enumeration` | 系统正文、截断和同窗稳定视图 |
+| `log_rotation / native_bounded_tail` | unicode、rows | 跨轮中断 | `interrupted_log_frames`、`test_interrupted_enumeration_cannot_mix_old_notice_with_new_text` | 系统正文、截断和同窗稳定视图 |
 | `logs / application_logs_entry_refresh_copy_and_return` | — | 日志双窗 | `logs_accesskit_tree` | 独立窗口、实鼠、系统复制和返回 |
 | `logs / large_logs_are_bounded_and_really_scroll` | — | 大日志滚动 | `interrupted_log_frames` | 真实滚动、虚拟化和末行 |
 | `logs / missing_logs_and_read_error_can_refresh_and_recover` | — | 缺失及恢复 | `missing_is_empty_but_invalid_path_is_an_error` | 实鼠刷新、禁用及恢复 |
@@ -52,10 +52,10 @@
 | `logs / logs_auto_refresh_follow_pause_and_resume` | — | 跟随及恢复 | `follow_input` | 滚轮与实际尾部位置 |
 | `logs / paused_logs_keep_position_when_bounded_tail_rolls` | — | 有界尾部滚动 | `rotation_first_frame_and_resume` | 真实锚点和恢复 |
 | `logs / auto_refresh_failure_retains_content_and_recovers` | — | 自动读错 | `automatic_failure_keeps_last_good_content_and_recovers` | 错误行布局 |
-| `logs / paused_read_errors_preserve_content_and_viewport` | automatic、manual、late-status、late-tree | 暂停错误、手动和迟读 | `paused_manual_error_cannot_be_replaced_by_auto` | 系统实鼠和事件、错误行、锚点及继续跟随 |
-| `logs / closing_during_blocked_open_keeps_reopened_window_stable` | — | 重开隔离 | `closing_before_handoff_cannot_replace_a_reopened_gpui_window` | 真实窗口身份与文件租约 |
-| `logs / queued_manual_refresh_is_serial_and_inflight_result_obeys_pause` | — | 手动排队 | `real_reads_coalesce_and_preserve_the_first_rotation_result` | 系统租约、实鼠排队、可访问缓冲和真实锚点 |
-| `logs_titlebar / logs_titlebar_blank_area_moves_window_and_preserves_controls` | 8、24 | 标题栏拖动 | — | Windows 非客户区拖动 |
+| `logs / paused_read_errors_preserve_content_and_viewport` | automatic、manual、late-status、late-tree | 暂停错误、手动和迟读 | `busy_timer_merges_three_requests_and_preserves_both_results`、`paused_manual_error_cannot_be_replaced_by_auto` | 系统实鼠和事件、错误行、锚点及继续跟随 |
+| `logs / closing_during_blocked_open_keeps_reopened_window_stable` | — | 重开隔离 | `close_discards_captured_result_after_reopen`、`closing_before_handoff_cannot_replace_a_reopened_gpui_window` | 真实窗口身份与文件租约 |
+| `logs / queued_manual_refresh_is_serial_and_inflight_result_obeys_pause` | — | 手动排队 | `busy_timer_merges_three_requests_and_preserves_both_results`、`real_reads_coalesce_and_preserve_the_first_rotation_result` | 系统租约、实鼠排队、可访问缓冲和真实锚点 |
+| `logs_titlebar / logs_titlebar_blank_area_moves_window_and_preserves_controls` | 8、24 | 标题栏拖动 | — | Windows 非客户区拖动及实鼠刷新 N+1 |
 | `modal_access / modal_isolation` | False、True | 模态遮罩 | `confirmation_keys_protect_branch` | 旧系统句柄和真实焦点隔离 |
 | `modal_access / menu_keys_and_disabled_actions` | — | 菜单禁用 | — | 系统禁用位、动作和键盘 |
 | `modal_access / menu_release_executes_one_fetch` | enter、space | 释放单次执行 | — | 实际按键分发与 Git Trace |

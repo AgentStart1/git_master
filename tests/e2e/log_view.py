@@ -3,7 +3,7 @@ from dataclasses import dataclass
 import sys
 import time
 
-from accessibility import Control, controls, finish_log_tree, live_description, revision
+from accessibility import Control, controls, live_description, revision
 
 TITLE = "Git Master · 操作日志"
 WINDOWS = sys.platform == "win32"
@@ -60,6 +60,12 @@ class Display:
     copy_enabled: bool
 
 
+def body_text(native):
+    if WINDOWS:
+        return native.element_info.element.GetCurrentPropertyValue(30045)
+    return live_description(native)
+
+
 def display(probe, trace, *, paired=False):
     """Bracket only the native properties, never wait for a blocked read to finish."""
     before = live_description(probe.status)
@@ -69,8 +75,7 @@ def display(probe, trace, *, paired=False):
     if not WINDOWS:
         probe.nodes["logs-copy"].native.clear_cache()
     data = Display(live_description(probe.select),
-                   probe.content.element_info.element.GetCurrentPropertyValue(30045)
-                   if WINDOWS else live_description(probe.content),
+                   body_text(probe.content),
                    name(probe.status), live_description(probe.viewport),
                    name(probe.follow.native), "logs-truncated" in ids,
                    probe.nodes["logs-copy"].enabled)
@@ -178,11 +183,8 @@ def layout(probe, viewport, compact):
 
 def geometry(probe, compact=0):
     frame = {}
-    keys = ("logs-window", "logs-content", "logs-viewport", "logs-status", "logs-follow",
-            "logs-refresh", "logs-copy", "logs-close", "logs-theme-light", "logs-theme-dark")
-    for key in keys:
-        if key in probe.nodes:
-            frame[key] = dict(id=key, bounds=probe.call("control", key, lambda: bounds(probe.nodes[key])))
+    key = "logs-viewport"
+    frame[key] = dict(id=key, bounds=probe.call("control", key, lambda: bounds(probe.nodes[key])))
     viewport = frame["logs-viewport"]["bounds"]
     first = layout(probe, viewport, compact)
     if first != layout(probe, viewport, compact):
@@ -196,9 +198,12 @@ def geometry(probe, compact=0):
     return frame
 
 
-def verify_rows(frame, body):
+def chunks(body):
     # Match the bounded 512-scalar shaping chunks without trusting old row IDs.
-    lines = [line[i:i + 512] for line in body.split("\n") for i in range(0, max(1, len(line)), 512)]
+    return [line[i:i + 512] for line in body.split("\n") for i in range(0, max(1, len(line)), 512)]
+
+
+def verify_rows(frame, lines):
     for key, row in frame.items():
         if key.startswith("logs-row-"):
             index = int(key.split("-")[-1])
@@ -208,26 +213,58 @@ def verify_rows(frame, body):
                 raise InterruptedView("inconsistent last row")
 
 
-def assemble(frame, stamp, data, *, completed=True):
-    frame["logs-content"]["text"] = data.body
-    frame["logs-viewport"]["description"] = data.viewport
-    frame["logs-select"] = dict(id="logs-select", description=data.path)
-    frame["logs-status"]["text"] = data.status
-    frame["logs-follow"]["text"] = data.follow
-    frame["logs-copy"]["interactive"] = data.copy_enabled
-    if data.truncated:
-        frame["logs-truncated"] = dict(id="logs-truncated")
-    root = dict(id="logs-root", bounds=frame["logs-window"]["bounds"],
-                children=list(frame.values()), state=dict(refresh=stamp, completed=completed and bool(revision(stamp))))
-    return finish_log_tree(root, frame)
+@dataclass
+class View:
+    data: Display
+    refresh: str
+    completed: bool
+    scale: float
+    viewport: dict | None = None
+    anchor: dict | None = None
+    top: dict | None = None
+    end: dict | None = None
+    display_rows: int | None = None
+    painted_rows: int | None = None
+
+    @property
+    def pending(self):
+        return self.data.viewport == "有待显示的更新"
+
+    @property
+    def following(self):
+        return self.data.viewport == "跟随中"
+
+    @property
+    def refresh_error(self):
+        return self.data.status if "Cannot read" in self.data.status else None
+
+    def measure(self, frame, lines):
+        verify_rows(frame, lines)
+        viewport = frame["logs-viewport"]
+        self.viewport = viewport["bounds"]
+        self.display_rows = len(lines)
+        top = self.viewport["y"]
+        bottom = top + self.viewport["height"]
+        self.painted_rows = viewport["painted_rows"]
+        for key, row in frame.items():
+            if not key.startswith("logs-row-"):
+                continue
+            rect = row["bounds"]
+            y, end = rect["y"], rect["y"] + rect["height"]
+            if row["description"] == "日志末尾":
+                self.end = row
+            if self.top is None and end > top and y < bottom:
+                self.top = row
+            if self.anchor is None and y >= top and end <= bottom:
+                self.anchor = row
 
 
-def stable_view(probe, *, marker=None, published=False, settling=False):
+def stable_view(probe, *, marker=None, published=False, settling=False, paint=False):
     """Accept a later completed poll only if both independently read displays agree."""
     started = time.perf_counter()
     trace = []
     stage = "before"
-    assert not probe.closed, "closed log window"
+    probe.check_window()
     try:
         first, before = probe.call(stage, "display", lambda: display(probe, trace, paired=settling))
         if marker is not None:
@@ -235,9 +272,13 @@ def stable_view(probe, *, marker=None, published=False, settling=False):
                 assert "Cannot read" not in before.status, "native read error before publication"
             if not before.path or marker not in before.body or (published and not revision(first)):
                 return None
+        if not paint:
+            assert not settling
+            probe.check_window()
+            return View(before, first, bool(revision(first)), probe.logs.scale())
         stage = "geometry"
-        count = sum(max(1, (len(line) + 511) // 512) for line in before.body.split("\n"))
-        frame = geometry(probe, count if settling else 0)
+        lines = chunks(before.body)
+        frame = geometry(probe, len(lines) if settling else 0)
         stage = "after"
         last, after = probe.call(stage, "display", lambda: display(probe, trace, paired=settling))
         # Settling measures only the paused display. Never infer a completion
@@ -251,8 +292,10 @@ def stable_view(probe, *, marker=None, published=False, settling=False):
         if before != after:
             raise InterruptedView("display changed around geometry")
         stage = "rows"
-        verify_rows(frame, after.body)
-        return assemble(frame, last, after, completed=not settling)
+        probe.check_window()
+        view = View(after, last, not settling and bool(revision(last)), probe.logs.scale())
+        view.measure(frame, lines)
+        return view
     except Exception as error:
         probe.interruptions += 1
         probe.record("discard", stage=stage, stamps=trace,

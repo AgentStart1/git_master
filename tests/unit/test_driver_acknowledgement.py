@@ -122,7 +122,6 @@ def test_live_desktop_bounds_move_once_with_window(monkeypatch, origin, key):
         click=lambda *point, **kwargs: clicks.append(point)))
     target = SimpleNamespace(enabled=True, can_activate=True,
                              live_bounds=lambda: tuple(button["bounds"].values()))
-    probe.refresh, probe.follow = (target, None) if key == "logs-refresh" else (None, target)
     app.probe = probe
     app.expected_window = target.window = "current"
     target.native = SimpleNamespace(clear_cache=lambda: None)
@@ -132,7 +131,7 @@ def test_live_desktop_bounds_move_once_with_window(monkeypatch, origin, key):
         app.window_geometry = lambda: (x, y, 400, 320)
         button["bounds"] = dict(x=x + 40, y=y + 10, width=60, height=28)
         assert app.point(key) == (x + 70, y + 24)
-        (probe.click if (x, y) == origin else app.click)(key)
+        app.click(key)
         assert clicks[-1] == (x + 70, y + 24)
     assert len(clicks) == 2
 

@@ -35,7 +35,7 @@ def test_x11_bounds_follow_both_windows(app_factory, isolated_git):
     probe = logs.probe
     move_and_check(logs, "logs-refresh", (43, 56))
     baseline = probe.fresh_auto(error=False)
-    probe.click()
+    logs.click("logs-refresh")
     probe.expect("手动刷新", number=baseline + 1, newer_than=baseline, error=False)
     # Exercise the actual failure capture path, including both independently titled windows.
     app.save_failure()

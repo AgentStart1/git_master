@@ -2,7 +2,6 @@
 from dataclasses import dataclass
 import re
 import sys
-import time
 
 
 @dataclass
@@ -34,7 +33,9 @@ class Control:
     @property
     def can_activate(self):
         if sys.platform == "win32":
-            return bool(self.native.element_info.element.GetCurrentPropertyValue(30031))
+            element = self.native.element_info.element
+            # AccessKit exposes aria-toggled buttons via Toggle, ordinary buttons via Invoke.
+            return bool(element.GetCurrentPropertyValue(30031) or element.GetCurrentPropertyValue(30041))
         return "Action" in self.native.get_interfaces() and self.native.queryAction().nActions > 0
 
     def focus(self):
@@ -55,7 +56,7 @@ class Control:
             raise AssertionError(f"No activation action on {self.name}")
 
 
-def controls(pid, title, *, status_only=False, skip_rows=False):
+def controls(pid, title, *, skip_rows=False):
     if sys.platform == "win32":
         from pywinauto import Desktop
         from comtypes import COMError
@@ -73,8 +74,6 @@ def controls(pid, title, *, status_only=False, skip_rows=False):
                     if not skip_rows or item.element_info.automation_id != "logs-viewport":
                         stack.extend((child, item) for child in reversed(item.children()))
                     info = item.element_info
-                    if status_only and info.automation_id != "logs-status":
-                        continue
                     rect = info.rectangle
                     yield Control(info.control_type, info.name,
                                   (rect.left, rect.top, rect.width(), rect.height()),
@@ -100,8 +99,6 @@ def controls(pid, title, *, status_only=False, skip_rows=False):
                             item.clear_cache()
                         if not skip_rows or item.get_accessible_id() != "logs-viewport":
                             stack.extend((child, item) for child in reversed(list(item)))
-                        if status_only and item.get_accessible_id() != "logs-status":
-                            continue
                         if "Component" not in item.get_interfaces():
                             continue
                         rect = item.queryComponent().getExtents(pyatspi.DESKTOP_COORDS)
@@ -116,7 +113,7 @@ def control(app, key):
     from driver import wait_for
 
     def lookup():
-        for item in controls(app.proc.pid, app.window_title):
+        for item in controls(app.proc.pid, app.window_title, skip_rows=key.startswith("logs-")):
             value = (item.native.element_info.automation_id if sys.platform == "win32"
                      else item.native.get_accessible_id())
             if value == key:
@@ -124,19 +121,19 @@ def control(app, key):
     return wait_for(lookup, description=key)
 
 
-def snapshot(pid, title, expected_window=None, probe=None):
+def snapshot(pid, title):
     """Read one window without activating it or reusing a previous frame."""
     if sys.platform == "win32":
         from comtypes import COMError
         try:
-            return _snapshot(pid, title, expected_window, probe)
+            return _read_tree(pid, title)
         except COMError as error:
             # A virtualized row can disappear after enumeration but before
             # reading its properties. Discard the whole frame, never merge it.
             if error.hresult != -2147220991:  # UIA_E_ELEMENTNOTAVAILABLE
                 raise
             raise OSError("UIA element removed during snapshot") from error
-    return _snapshot(pid, title, expected_window, probe)
+    return _read_tree(pid, title)
 
 
 def revision(stamp):
@@ -160,56 +157,13 @@ def live_description(item):
     return _description(item)
 
 
-def _log_stamp(pid, title):
-    status = next(controls(pid, title, status_only=True), None)
-    if status is None:
-        return None
-    return status.window, _description(status.native)
-
-
-def _snapshot(pid, title, expected_window=None, probe=None):
-    if title == "Git Master":
-        return _read_tree(pid, title)
-
-    # The provider enumerates children before reading their live properties.
-    # Bracket the entire enumeration, including the optional truncation notice.
-    window = expected_window
-    for attempt in range(3):
-        started = time.perf_counter()
-        before = probe.stamp() if probe else _log_stamp(pid, title)
-        if before is None:
-            assert expected_window is None, "bound log window unavailable"
-            return None
-        if window is None:
-            window = before[0]
-        assert before[0] == window, "log window changed between attempts"
-        tree = _read_tree(pid, title, window)
-        after = probe.stamp() if probe else _log_stamp(pid, title)
-        if after is None:
-            assert expected_window is None, "bound log window disappeared"
-            return None
-        assert after[0] == window, "log window changed during collection"
-        if tree is None:
-            return None
-        if before[1] == tree["state"]["refresh"] == after[1]:
-            tree["state"]["retries"] = attempt
-            return tree
-        if probe:
-            probe.record("discard", stage="diagnostic-tree", reason="refresh changed",
-                         stamps=[before[1], tree["state"]["refresh"], after[1]],
-                         duration_ms=round((time.perf_counter() - started) * 1000, 2))
-    raise AssertionError("log refresh crossed three consecutive collections")
-
-
-def _read_tree(pid, title, window_id=None):
-    is_main = title == "Git Master"
-    state = {"path": None} if is_main else {}
-    root = {"id": "root" if is_main else "logs-root", "children": [], "state": state}
+def _read_tree(pid, title):
+    assert title == "Git Master"
+    state = {"path": None}
+    root = {"id": "root", "children": [], "state": state}
     by_id = {}
     containers = {}
     for control in controls(pid, title):
-        if not is_main:
-            assert control.window == window_id, "mixed log windows"
         native = control.native
         description = _description(native)
         if sys.platform == "win32":
@@ -231,11 +185,6 @@ def _read_tree(pid, title, window_id=None):
                 "bounds": dict(x=x, y=y, width=width, height=height) if min(width, height) > 0 else None}
         if node["interactive"] and not control.enabled:
             node["interactive"] = False
-        if key == "logs-content":
-            if sys.platform == "win32":
-                node["text"] = info.element.GetCurrentPropertyValue(30045) or ""
-            else:
-                node["text"] = description
         if key in ("workspace", "main-content") and description:
             state["path"] = description
         if key == "commit-details":
@@ -278,55 +227,12 @@ def _read_tree(pid, title, window_id=None):
             by_id[key] = node
         container.setdefault("children", []).append(node)
         containers[native] = node
-    window = by_id.get("workspace" if is_main else "logs-window")
+    window = by_id.get("workspace")
     if not window or not window["bounds"]:
         return None
     root["bounds"] = window["bounds"]
     if not root["children"]:
         return None
-    if is_main and "status-message" not in by_id:
+    if "status-message" not in by_id:
         return None
-    if not is_main:
-        assert "logs-status" in by_id, "missing log refresh status"
-        state["refresh"] = by_id["logs-status"]["description"]
-        state["completed"] = revision(state["refresh"]) is not None
-        return finish_log_tree(root, by_id)
-    return root
-
-
-def finish_log_tree(root, by_id):
-    state = root["state"]
-    if "logs-content" in by_id:
-        panel = by_id["logs-content"]
-        viewport = by_id.get("logs-viewport", {}).get("bounds")
-        rows = sorted((v for k, v in by_id.items() if k.startswith("logs-row-") and v["bounds"]),
-                      key=lambda item: item["bounds"]["y"])
-        if viewport:
-            top = viewport["y"]
-            bottom = top + viewport["height"]
-            anchors = set()
-            for row in rows:
-                bounds = row["bounds"]
-                y, end = bounds["y"], bounds["y"] + bounds["height"]
-                index = int(row["id"].split("-")[-1])
-                if row["description"] == "日志末尾":
-                    root["children"].append(dict(row, id="logs-end"))
-                for name, visible in (("logs-top-row", end > top and y < bottom),
-                                      ("logs-visible-anchor", y >= top and end <= bottom)):
-                    if visible and name not in anchors:
-                        anchors.add(name)
-                        root["children"].append(dict(row, id=name, state={"index": index}))
-        error = by_id.get("logs-status", {}).get("text", "")
-        if "Cannot read" in error:
-            root["children"].append(dict(by_id["logs-status"], id="logs-refresh-error"))
-        path = by_id.get("logs-select", {}).get("description") or None
-        root["children"].append({"id": "logs-panel", "state": {
-            "refresh": state["refresh"], "completed": state["completed"],
-            "display_rows": sum(max(1, (len(line) + 511) // 512) for line in panel["text"].split("\n")),
-            "painted_rows": by_id.get("logs-viewport", {}).get("painted_rows", len(rows)),
-            "pending": by_id.get("logs-viewport", {}).get("description") == "有待显示的更新",
-            "refresh_error": error if "Cannot read" in error else None,
-            "truncated": "logs-truncated" in by_id,
-            "path": path, "phase": "ready" if path else "loading",
-            "following": by_id["logs-follow"]["text"] == "暂停跟随"}})
     return root

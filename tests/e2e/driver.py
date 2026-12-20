@@ -2,7 +2,6 @@
 from __future__ import annotations
 import ctypes
 import json
-import os
 from pathlib import Path
 from accessibility import snapshot
 import subprocess
@@ -249,7 +248,7 @@ class App:
         position = self.point(node_id)
         if getattr(self, "probe", None):
             self.probe.record("click", control=node_id)
-            pyautogui.click(*position, button=button)
+            pyautogui.click(*position, button=button, _pause=False)
             return
         before = self.tree()
         pyautogui.click(*position, button=button)
@@ -336,14 +335,8 @@ class App:
             pyautogui.screenshot(region=(x, y, width, height)).save(self.artifacts / "logs-window.png")
         except Exception as error:
             (self.artifacts / "logs-screenshot-error.txt").write_text(str(error), encoding="utf-8")
-        try:
-            probe = getattr(self, "log_probe", None)
-            logs = snapshot(self.proc.pid, "Git Master · 操作日志",
-                            probe.logs.expected_window if probe else None, probe)
-            if logs:
-                (self.artifacts / "logs-view-tree.json").write_text(json.dumps(logs, ensure_ascii=False, indent=2), encoding="utf-8")
-        except Exception as error:
-            (self.artifacts / "logs-diagnostics-error.txt").write_text(str(error), encoding="utf-8")
+        # The last accepted view and failed attempts are already in native-refresh.jsonl.
+        # A later collection cannot reconstruct the failing frame.
 
     def close(self):
         try:

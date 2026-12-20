@@ -2,7 +2,7 @@
 
 ## 检查与产物
 
-[CI 工作流](../.github/workflows/ci.yml)在相关文件变更触发的 `main` 推送和以 `main` 为基准的 PR 中运行。Linux、macOS 和 Windows 检查默认构建。Linux E2E 作业从系统 Python 创建继承系统包的虚拟环境，先导入 GI 和 pyatspi 验证原生扩展，再执行无桌面的 Rust 业务与 GPUI 组件回归、驱动单测，构建普通桌面可执行文件和失败夹具，PR 还在独立 D-Bus 会话与 Xvfb 下通过 AT-SPI 串行运行桌面 pytest。即使测试失败，作业也会上传已有的 `test-results/` 诊断产物，保留 7 天。平台依赖和本地验证命令见[桌面测试与覆盖](testing.md)。
+[CI 工作流](../.github/workflows/ci.yml)在相关文件变更触发的 `main` 推送和以 `main` 为基准的 PR 中运行。两个触发范围均包含 `vendor/accesskit_atspi_common/**` 和 `vendor/gpui_platform_linux/**`，单独调整 AT-SPI 语义或 X11 坐标也会触发检查。Linux、macOS 和 Windows 检查默认构建。Linux E2E 作业从系统 Python 创建继承系统包的虚拟环境，先导入 GI 和 pyatspi 验证原生扩展，再执行无桌面的 Rust 业务与 GPUI 组件回归、驱动单测，构建普通桌面可执行文件和失败夹具，PR 还在独立 D-Bus 会话与 Xvfb 下通过 AT-SPI 串行运行桌面 pytest。即使测试失败，作业也会上传已有的 `test-results/` 诊断产物，保留 7 天。平台依赖和本地验证命令见[桌面测试与覆盖](testing.md)。
 
 ## 发布包
 

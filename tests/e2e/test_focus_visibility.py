@@ -8,8 +8,7 @@ from test_logs import open_logs
 def top_border_pixels(app, node_id, accent):
     import pyautogui
     x, y, width, height = app.window_geometry()
-    tree = app.tree()
-    bounds = find(tree, node_id)["bounds"]
+    bounds = app.control_bounds(node_id) if node_id.startswith("logs-") else find(app.tree(), node_id)["bounds"]
     left = math.floor(bounds["x"])
     top = math.floor(bounds["y"])
     right = math.ceil(bounds["x"] + bounds["width"])

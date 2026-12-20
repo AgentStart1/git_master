@@ -4,8 +4,8 @@ import sys
 import uuid
 import pytest
 from accessibility import control
-from driver import find, git
-from test_logs import (setup, open_logs, ready, log_path, log_state, end_visible,
+from driver import git
+from test_logs import (setup, open_logs, ready, log_path, end_visible,
                        anchor, assert_same_anchor, scroll_up_and_pause)
 from test_task_status import screenshot
 
@@ -35,32 +35,26 @@ def assert_result(read, path, body, *, truncated, pending=False):
 
 
 def next_result(logs, before):
-    probe = logs.probe
-    probe.expect("自动读取", number=before + 1, newer_than=before, error=False)
-    read = probe.read()
-    assert read["stamp"] == ("自动读取", before + 1), "missed refresh during property reads"
-    assert not read["error"], "first refresh failed"
-    return read
+    return logs.probe.expect("自动读取", number=before + 1, newer_than=before, error=False, full=True)
 
 
 def published(logs, marker):
     def visible(tree):
-        if not find(tree, "logs-panel") or not log_state(tree)["completed"]:
+        if not tree.completed:
             return False
-        assert not log_state(tree)["refresh_error"], "native read error before publication"
-        return marker in find(tree, "logs-content")["text"]
+        assert not tree.refresh_error, "native read error before publication"
+        return marker in tree.data.body
     return logs.wait(visible, "completed native log publication", marker=marker, published=True)
 
 
-def stable(logs, read):
+def stable(logs, read, *, paint=False):
     from test_logs import completed_view
-    tree = completed_view(logs, read["stamp"][1])
-    state = log_state(tree)
-    assert not state["refresh_error"]
-    assert state["path"] == read["path"]
-    assert state["truncated"] == read["truncated"]
-    assert state["pending"] == read["pending"]
-    assert find(tree, "logs-content")["text"] == read["text"]
+    tree = completed_view(logs, read["stamp"][1], paint=paint)
+    assert not tree.refresh_error
+    assert tree.data.path == read["path"]
+    assert tree.data.truncated == read["truncated"]
+    assert tree.pending == read["pending"]
+    assert tree.data.body == read["text"]
     return tree
 
 
@@ -90,19 +84,19 @@ def test_rotation_replaces_the_tail_and_preserves_follow_mode(
         retained.append(line)
         size += len(line)
     expected_old = b"".join(reversed(retained)).decode().rstrip("\n")
-    assert find(tree, "logs-content")["text"] == expected_old
+    assert tree.data.body == expected_old
     assert expected_old.endswith("中" * 50)
-    logs.wait(end_visible, "old truncated tail is followed")
-    assert log_state(tree)["truncated"]
-    assert log_state(tree)["display_rows"] >= 1000
-    assert 0 < log_state(tree)["painted_rows"] < 100, "large logs must not lay out every retained row"
+    tree = logs.paint(end_visible, "old truncated tail is followed")
+    assert tree.data.body == expected_old
+    assert tree.data.truncated
+    assert tree.display_rows >= 1000
+    assert 0 < tree.painted_rows < 100, "large logs must not lay out every retained row"
     if paused:
         tree = scroll_up_and_pause(logs, 30)
-    original = find(tree, "logs-content")["text"]
+    original = tree.data.body
     original_anchor = anchor(tree)
-    baseline = baseline_refresh(logs)
-    before = logs.probe.read()
-    assert before["stamp"] == ("自动读取", baseline)
+    before = logs.probe.fresh_auto(error=False, full=True)
+    baseline = before["stamp"][1]
     assert_result(before, path, expected_old, truncated=True)
     replacement = f"NEW_{prefix}\nFINAL_{prefix}"
     destination = path
@@ -132,20 +126,20 @@ def test_rotation_replaces_the_tail_and_preserves_follow_mode(
         read = next_result(logs, baseline)
     assert_result(read, path if paused else destination, expected_old if paused else replacement,
                   truncated=paused, pending=paused)
-    tree = stable(logs, read)
+    tree = stable(logs, read, paint=paused)
     if paused:
-        assert not log_state(tree)["following"]
-        assert log_state(tree)["pending"]
+        assert not tree.following
+        assert tree.pending
         assert log_path(app, tree) == path
-        assert find(tree, "logs-content")["text"] == original
+        assert tree.data.body == original
         assert_same_anchor(tree, original_anchor)
-        logs.probe.click("logs-follow")
-        tree = logs.wait(lambda t: log_state(t)["following"], "resume buffered replacement")
-    assert find(tree, "logs-content")["text"] == replacement
+        logs.click("logs-follow")
+        tree = logs.wait(lambda t: t.following, "resume buffered replacement")
+    assert tree.data.body == replacement
     assert log_path(app, tree) == destination
-    assert not log_state(tree)["truncated"]
-    assert not log_state(tree)["pending"]
-    logs.wait(end_visible, "short replacement followed after dropping truncation notice")
+    assert not tree.data.truncated
+    assert not tree.pending
+    logs.paint(end_visible, "short replacement followed after dropping truncation notice")
     screenshot(logs, "rotated-tail.png")
 
 
@@ -157,10 +151,9 @@ def test_missing_daily_file_then_automatic_writer_recovers(app_factory, isolated
     tree = ready(logs, "Application started")
     path = log_path(app, tree)
     old = path.read_bytes()
-    baseline = baseline_refresh(logs)
-    before = logs.probe.read()
-    assert before["stamp"] == ("自动读取", baseline)
-    assert_result(before, path, find(tree, "logs-content")["text"], truncated=False)
+    before = logs.probe.fresh_auto(error=False, full=True)
+    baseline = before["stamp"][1]
+    assert_result(before, path, tree.data.body, truncated=False)
     if mode == "new-year":
         assert path.name == "operations-2030-12-31.log"
         yesterday = path
@@ -184,12 +177,12 @@ def test_missing_daily_file_then_automatic_writer_recovers(app_factory, isolated
     assert_result(read, today, "No logs recorded today.", truncated=False)
     tree = stable(logs, read)
     assert log_path(app, tree) == today
-    assert find(tree, "logs-content")["text"] == "No logs recorded today."
+    assert tree.data.body == "No logs recorded today."
     assert not today.exists()
     copy = control(logs, "logs-copy")
     assert not copy.enabled and not copy.can_activate
-    assert not find(tree, "logs-copy")["interactive"]
-    assert log_state(tree)["following"]
+    assert not tree.data.copy_enabled
+    assert tree.following
     (repo / "tracked.txt").write_text("stage after rotation\n", encoding="utf-8")
     app.tab("change")
     app.click("worktree-refresh")
@@ -198,10 +191,10 @@ def test_missing_daily_file_then_automatic_writer_recovers(app_factory, isolated
     logs.window_geometry()  # Return to the native log window before observing its paint.
     tree = ready(logs, "worktree operation=stage END success=true")
     assert log_path(app, tree) == today
-    assert "Application started" not in find(tree, "logs-content")["text"]
+    assert "Application started" not in tree.data.body
     assert yesterday.read_bytes() == old
     assert "worktree operation=stage END success=true" in today.read_text(encoding="utf-8")
-    logs.wait(end_visible, "daily writer entry automatically followed")
+    logs.paint(end_visible, "daily writer entry automatically followed")
 
 
 @pytest.mark.p1
@@ -222,15 +215,15 @@ def test_oversized_final_entry_remains_readable_and_followed(
     read = next_result(logs, baseline)
     assert_result(read, path, expected, truncated=True)
     tree = stable(logs, read)
-    assert find(tree, "logs-content")["text"] == expected
-    assert log_state(tree)["truncated"]
-    assert log_state(tree)["following"]
-    assert find(tree, "logs-copy")["interactive"]
-    root = find(tree, "logs-root")["bounds"]
+    assert tree.data.body == expected
+    assert tree.data.truncated
+    assert tree.following
+    assert tree.data.copy_enabled
+    root = logs.control_bounds("logs-window")
     for identifier in ("logs-follow", "logs-refresh", "logs-copy", "logs-close", "logs-content"):
-        bounds = find(tree, identifier)["bounds"]
+        bounds = logs.control_bounds(identifier)
         assert root["y"] <= bounds["y"] < bounds["y"] + bounds["height"] <= root["y"] + root["height"], identifier
-    logs.wait(end_visible, "oversized final entry followed")
+    logs.paint(end_visible, "oversized final entry followed")
     screenshot(logs, "oversized-final-entry.png")
 
 
@@ -246,7 +239,7 @@ def test_late_observer_cannot_accept_recovery_as_first_read(app_factory, isolate
     try:
         with pytest.raises(AssertionError, match="first refresh failed"):
             next_result(logs, baseline)
-        logs.wait(lambda t: log_state(t)["refresh_error"], "first refresh failed")
+        logs.wait(lambda t: t.refresh_error, "first refresh failed")
     finally:
         path.rmdir()
     path.write_text("recovered", encoding="utf-8")
@@ -263,7 +256,7 @@ def test_native_bounded_tail(app_factory, isolated_git, payload):
     app, _ = setup(app_factory, isolated_git)
     logs = open_logs(app)
     initial = ready(logs, "Application started")
-    assert not log_state(initial)["truncated"]
+    assert not initial.data.truncated
     path = log_path(app, initial)
     if payload == "unicode":
         data = ("中" * 100_000 + "END\n").encode()
@@ -274,7 +267,7 @@ def test_native_bounded_tail(app_factory, isolated_git, payload):
         expected = "\n".join(lines[-2000:])
     path.write_bytes(data)
     tree = published(logs, expected[-32:])
-    assert find(tree, "logs-content")["text"] == expected
-    assert log_state(tree)["truncated"]
-    assert log_state(tree)["following"]
+    assert tree.data.body == expected
+    assert tree.data.truncated
+    assert tree.following
     assert log_path(app, tree) == path

@@ -6,6 +6,7 @@ on:
     paths:
       - "src/**"
       - "vendor/accesskit_atspi_common/**"
+      - "vendor/gpui_platform_linux/**"
       - "tests/**"
       - "Cargo.toml"
       - "Cargo.lock"
@@ -17,6 +18,7 @@ on:
     paths:
       - "src/**"
       - "vendor/accesskit_atspi_common/**"
+      - "vendor/gpui_platform_linux/**"
       - "tests/**"
       - "Cargo.toml"
       - "Cargo.lock"

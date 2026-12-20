@@ -1,7 +1,7 @@
 """The logs window exposes a native draggable titlebar area."""
 import sys
 import pytest
-from driver import find, make_repo, wait_for
+from driver import make_repo, wait_for
 from test_logs import open_logs, ready, closed
 
 
@@ -25,7 +25,9 @@ def test_logs_titlebar_blank_area_moves_window_and_preserves_controls(app_factor
         return current if current[0] >= x + 50 and current[1] >= y + 10 else None
     after = wait_for(moved, timeout=4, description="logs window moved by titlebar drag")
     assert after[2:] == before[2:], "dragging title must not resize the window"
+    baseline = logs.probe.fresh_auto(error=False)
     logs.click("logs-refresh")
+    logs.probe.expect("手动刷新", number=baseline + 1, newer_than=baseline, error=False)
     ready(logs, "Application started")
     logs.click("logs-close")
     closed(app)

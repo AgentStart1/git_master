@@ -25,3 +25,14 @@ def test_wrong_paused_first_result_rejected_even_if_next_is_correct(tmp_path, wr
     with pytest.raises(AssertionError):
         assert_result({**good, **wrong}, path, "old", truncated=True, pending=True)
     assert_result(good, path, "old", truncated=True, pending=True)
+
+
+@pytest.mark.parametrize("patterns", [set(), {30031}, {30041}])
+def test_native_button_action_requires_invoke_or_toggle(monkeypatch, patterns):
+    from types import SimpleNamespace
+    import accessibility
+    monkeypatch.setattr(accessibility, "sys", SimpleNamespace(platform="win32"))
+    element = SimpleNamespace(GetCurrentPropertyValue=lambda prop: prop in patterns)
+    node = SimpleNamespace(element_info=SimpleNamespace(element=element))
+    control = accessibility.Control("Button", "", (), False, node)
+    assert control.can_activate == bool(patterns)

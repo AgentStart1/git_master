@@ -5,7 +5,7 @@ fn main() {
         return;
     }
     use std::io::Write;
-    let path = std::env::var_os("GIT_MASTER_TEST_DIFFT_CALLS").unwrap();
+    let path = std::env::var_os("DIFFT_FIXTURE_CALLS").unwrap();
     let mut calls = std::fs::OpenOptions::new()
         .create(true)
         .append(true)

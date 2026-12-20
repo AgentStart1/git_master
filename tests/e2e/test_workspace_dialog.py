@@ -67,8 +67,8 @@ def active_folder_dialog(app):
     return handle if handle and ctypes.windll.user32.GetForegroundWindow() == handle else None
 
 
-def fill_address(handle, path):
-    # Fill the focused native Edit control using its normal text-input message.
+def address_matches(handle, path):
+    # Verify that the shell address control accepted the native paste.
     # This avoids keyboard-layout/IME ambiguity without bypassing folder selection.
     class GuiThread(ctypes.Structure):
         _fields_ = [("size", wintypes.DWORD), ("flags", wintypes.DWORD),
@@ -88,8 +88,7 @@ def fill_address(handle, path):
         return False
     user32.SendMessageTimeoutW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM,
         wintypes.LPARAM, wintypes.UINT, wintypes.UINT, ctypes.POINTER(ctypes.c_size_t)]
-    value, result = ctypes.create_unicode_buffer(str(path)), ctypes.c_size_t()
-    assert user32.SendMessageTimeoutW(info.focus, 0x000C, 0, ctypes.addressof(value), 2, 1000, ctypes.byref(result))
+    result = ctypes.c_size_t()
     actual = ctypes.create_unicode_buffer(4096)
     assert user32.SendMessageTimeoutW(info.focus, 0x000D, 4096, ctypes.addressof(actual), 2, 1000, ctypes.byref(result))
     return actual.value == str(path)
@@ -113,7 +112,11 @@ def test_native_workspace_picker_cancel_and_switch_clear_previous_selection(app_
     app.click("change-dir-btn")
     handle = wait_for(lambda: active_folder_dialog(app), description="active native workspace picker")
     pyautogui.hotkey("alt", "d")
-    wait_for(lambda: fill_address(handle, second_root), description="native address field filled")
+    import pyperclip
+    pyperclip.copy(str(second_root))
+    pyautogui.hotkey("ctrl", "a")
+    pyautogui.hotkey("ctrl", "v")
+    wait_for(lambda: address_matches(handle, second_root), description="native address field filled")
     pyautogui.press("enter")
     wait_for(lambda: folder_shows_item(handle, second.name), description="requested folder contents loaded")
     user32 = ctypes.windll.user32
@@ -133,7 +136,7 @@ def test_native_workspace_picker_cancel_and_switch_clear_previous_selection(app_
     assert "old-project" not in text(find(app.tree(), "repo-list"))
     app.select(0, second)
     app.tab("change")
-    assert "Working tree clean" in text(app.tree())
+    assert "工作区干净" in text(app.tree())
 
 
 @pytest.mark.p1
@@ -141,19 +144,14 @@ def test_native_workspace_picker_cancel_and_switch_clear_previous_selection(app_
 def test_cancelling_workspace_picker_does_not_cancel_inflight_scan(app_factory, isolated_git, monkeypatch):
     import pyautogui
     root = isolated_git / "workspace"
-    make_repo(root / "project")
-    gate = isolated_git / "scan-gate"
-    gate.mkdir()
-    monkeypatch.setenv("GIT_MASTER_TEST_SCAN_GATE", str(gate))
-    app = app_factory(root, wait_scan=False)
-    try:
-        wait_for(lambda: (gate / "entered").exists(), description="scan result held before publication")
+    from file_lease import hold_open
+    repo = make_repo(root / "project")
+    with hold_open(repo / ".git" / "config") as entered:
+        app = app_factory(root, wait_scan=False)
+        entered()
         assert app.tree()["state"]["scanning"]
         app.click("change-dir-btn")
         wait_for(lambda: active_folder_dialog(app), description="active workspace picker during scan")
         pyautogui.press("esc")
         wait_for(lambda: not folder_dialog(app), description="cancelled picker")
-        (gate / "release").touch()
-        app.wait(lambda t: not t["state"]["scanning"] and "project" in text(find(t, "repo-list") or {}), "original scan survives picker cancellation")
-    finally:
-        (gate / "release").touch()
+    app.wait(lambda t: not t["state"]["scanning"] and "project" in text(find(t, "repo-list") or {}), "original scan survives picker cancellation")

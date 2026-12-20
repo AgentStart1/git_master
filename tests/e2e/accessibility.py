@@ -60,12 +60,12 @@ def controls(pid, title):
                 for window in app:
                     if window is None or window.name != title:
                         continue
-                    stack = [(item, None) for item in window]
+                    stack = [(item, None) for item in reversed(list(window))]
                     while stack:
                         item, parent = stack.pop()
                         if item is None or item.getState().contains(pyatspi.STATE_DEFUNCT):
                             continue
-                        stack.extend((child, item) for child in item)
+                        stack.extend((child, item) for child in reversed(list(item)))
                         if "Component" not in item.get_interfaces():
                             continue
                         rect = item.queryComponent().getExtents(pyatspi.DESKTOP_COORDS)
@@ -80,7 +80,7 @@ def snapshot(pid, title):
     """Read one window without activating it or reusing a previous frame."""
     import re
     is_main = title == "Git Master"
-    state = {}
+    state = {"path": None} if is_main else {}
     root = {"id": "root" if is_main else "logs-root", "children": [], "state": state}
     by_id = {}
     containers = {}
@@ -92,7 +92,7 @@ def snapshot(pid, title):
             description = info.element.CurrentHelpText or info.element.GetCurrentPropertyValue(30159) or ""
             selected = info.element.GetCurrentPropertyValue(30079) is True
         else:
-            key = native.get_accessible_id()
+            key = native.get_accessible_id() or ""
             description = native.description or ""
             import pyatspi
             selected = native.getState().contains(pyatspi.STATE_SELECTED)
@@ -102,7 +102,7 @@ def snapshot(pid, title):
             containers[native] = container
             continue
         node = {"id": key, "text": control.name or "", "node_type": control.role,
-                "interactive": control.role.lower() in {"button", "push button", "tabitem", "page tab", "menuitem", "menu item", "listitem", "list item", "edit", "entry", "text"},
+                "interactive": control.role.lower() in {"button", "push button", "toggle button", "tabitem", "page tab", "menuitem", "menu item", "listitem", "list item", "edit", "entry", "text"},
                 "description": description, "focused": control.focused, "selected": selected,
                 "bounds": dict(x=x, y=y, width=width, height=height) if min(width, height) > 0 else None}
         if description == "当前不可用":
@@ -110,8 +110,20 @@ def snapshot(pid, title):
         if key == "logs-content":
             if sys.platform == "win32":
                 node["text"] = info.element.GetCurrentPropertyValue(30045) or ""
-            elif "Text" in native.get_interfaces():
-                node["text"] = native.queryText().getText(0, -1)
+            else:
+                node["text"] = description
+        if key == "main-content" and description:
+            state["path"] = description
+        if key == "commit-details":
+            node["text"] = description
+        if key == "log-branch-picker":
+            state["display_branches"] = description.split(", ") if description else []
+        if key in ("theme-light", "theme-dark"):
+            toggled = (info.element.GetCurrentPropertyValue(30086) == 1 if sys.platform == "win32"
+                       else native.getState().contains(pyatspi.STATE_PRESSED)
+                       or native.getState().contains(pyatspi.STATE_CHECKED))
+            if toggled:
+                state["theme"] = key.removeprefix("theme-")
         if key == "status-message":
             match = re.fullmatch(r"(进行中|空闲) · 通知 (\d+) · (.*)", control.name)
             if match:
@@ -121,7 +133,7 @@ def snapshot(pid, title):
                              loading_detail=summary.startswith("正在读取仓库"),
                              worktree_loading=summary.startswith("正在读取变更"))
                 node["text"] = description or summary
-                root["children"].append(dict(node, id="status-summary", text=summary))
+
         elif key.startswith("tab-") and selected:
             state["tab"] = key[4:]
         elif re.fullmatch(r"repo-\d+(-submodule-\d+)?", key) and selected:
@@ -142,6 +154,10 @@ def snapshot(pid, title):
             by_id[key] = node
         container.setdefault("children", []).append(node)
         containers[native] = node
+    window = by_id.get("workspace" if is_main else "logs-window")
+    if not window or not window["bounds"]:
+        return None
+    root["bounds"] = window["bounds"]
     if not root["children"]:
         return None
     if is_main and "status-message" not in by_id:
@@ -169,9 +185,12 @@ def snapshot(pid, title):
         error = by_id.get("logs-status", {}).get("text", "")
         if "Cannot read" in error:
             root["children"].append(dict(by_id["logs-status"], id="logs-refresh-error"))
-        path = by_id.get("logs-select", {}).get("description")
+        path = by_id.get("logs-select", {}).get("description") or None
         root["children"].append({"id": "logs-panel", "state": {
-            "pending": panel["description"] == "有待显示的更新",
+            "refresh": by_id.get("logs-status", {}).get("description", ""),
+            "display_rows": sum(max(1, (len(line) + 511) // 512) for line in panel["text"].split("\n")),
+            "painted_rows": len(rows),
+            "pending": by_id.get("logs-viewport", {}).get("description") == "有待显示的更新",
             "refresh_error": error if "Cannot read" in error else None,
             "truncated": "logs-truncated" in by_id,
             "path": path, "phase": "ready" if path else "loading",

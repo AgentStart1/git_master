@@ -1,6 +1,19 @@
 """Exercise system actions independently of pointer hit testing."""
+import sys
 from accessibility import controls
 from driver import make_repo, wait_for
+
+
+def activate(app):
+    # The Windows adapter may attach after the initial WM_ACTIVATE.
+    # Exercise a real activation transition on our own window before SetFocus.
+    if sys.platform == "win32":
+        import ctypes
+        user = ctypes.windll.user32
+        user.ShowWindow(app.window, 6)
+        wait_for(lambda: user.IsIconic(app.window), description="minimized")
+        user.ShowWindow(app.window, 9)
+        app.window_geometry()
 
 
 def test_system_focus_menu_and_log_reopen(app_factory, isolated_git):
@@ -18,16 +31,7 @@ def test_system_focus_menu_and_log_reopen(app_factory, isolated_git):
                          and min(c.bounds[2:]) > 0), None)
         return wait_for(locate, description=f"{title} / {name} focused={focused}")
 
-    # The Windows adapter may attach after the initial WM_ACTIVATE.
-    # Exercise a real activation transition on our own window before SetFocus.
-    import sys
-    if sys.platform == "win32":
-        import ctypes
-        user = ctypes.windll.user32
-        user.ShowWindow(app.window, 6)
-        wait_for(lambda: user.IsIconic(app.window), description="minimized")
-        user.ShowWindow(app.window, 9)
-        app.window_geometry()
+    activate(app)
     search = "搜索仓库（名称 / 路径）"
     fields = {"edit", "entry", "text"}
     buttons = {"button", "push button"}
@@ -45,3 +49,31 @@ def test_system_focus_menu_and_log_reopen(app_factory, isolated_git):
         lookup(logs, "暂停跟随", buttons)
         lookup(logs, "关闭日志窗口", buttons).invoke()
         wait_for(lambda: not any(controls(app.proc.pid, logs)), description="log controls removed")
+
+
+def test_system_activation_opens_the_focused_canvas_commit(app_factory, isolated_git):
+    from driver import find, git, text
+
+    root = isolated_git / "workspace"
+    repo = make_repo(root / "sample")
+    oid = git(repo, "rev-parse", "HEAD").strip()
+    app = app_factory(root)
+    app.select(0, repo)
+    app.tab("log")
+    app.click("log-view-canvas")
+
+    activate(app)
+
+    def card():
+        return next((c for c in controls(app.proc.pid, "Git Master")
+                     if oid[:7] in c.name and "Base commit" in c.name
+                     and c.role.lower() in ("button", "push button")), None)
+
+    wait_for(card, description="commit card by name and short OID").focus()
+    wait_for(lambda: card().focused, description="system focus on commit")
+    card().invoke()
+    app.wait(lambda t: oid in text(find(t, "commit-details") or {}), "activated commit identity")
+    app.click("close-commit-details")
+    app.wait(lambda t: not find(t, "commit-details"), "details closed")
+    wait_for(lambda: card().focused, description="focus returned to originating commit")
+    assert git(repo, "rev-parse", "HEAD").strip() == oid

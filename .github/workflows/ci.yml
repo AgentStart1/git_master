@@ -59,7 +59,7 @@ jobs:
   e2e:
     name: E2E tests
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
 
@@ -75,7 +75,7 @@ jobs:
           sudo apt-get install -y \
             libxcb1-dev libxcb-xkb-dev libxkbcommon-dev libxkbcommon-x11-dev \
             libvulkan-dev libwayland-dev libfontconfig-dev mesa-vulkan-drivers \
-            at-spi2-core dbus-x11 python3-gi python3-pyatspi python3-venv xvfb xauth xdotool xclip scrot gnome-screenshot python3-tk
+            at-spi2-core dbus-x11 libglib2.0-bin libfaketime python3-gi python3-pyatspi python3-venv xvfb xauth xdotool xclip scrot gnome-screenshot python3-tk
 
       - name: Inspect Chinese font fallback
         run: |
@@ -105,7 +105,7 @@ jobs:
         # tests remain mandatory on every PR without adding a second full run.
         if: github.event_name == 'pull_request'
         run: |
-          dbus-run-session -- xvfb-run -a -s "-screen 0 1600x1200x24" python -m pytest tests/e2e -v --app-binary target/debug/git_master --failing-difft-binary target/debug/difft_failure --junitxml=test-results/e2e.xml
+          sh tests/run-x11.sh -v --app-binary target/debug/git_master --failing-difft-binary target/debug/difft_failure --junitxml=test-results/e2e.xml
 
       - name: Upload E2E results and diagnostics
         if: always()

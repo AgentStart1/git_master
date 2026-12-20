@@ -53,7 +53,10 @@ def test_diff_separates_staged_and_worktree_and_has_word_ranges(app_factory, iso
     app.change(repo, "tracked.txt", "diff")
     tree = app.wait(lambda tree: app.idle(tree) and "working source" in text(find(tree, "worktree-diff") or {}), "diff contents")
     preview = find(tree, "worktree-diff")
-    assert "Staged" in text(preview) and "Working tree" in text(preview)
+    assert "Working tree" in text(preview) and "Staged" not in text(preview)
+    app.change(repo, "tracked.txt", "diff-staged")
+    staged = text(find(app.tree(), "worktree-diff"))
+    assert "Staged" in staged and "staged source" in staged and "working source" not in staged
     assert "staged source" in text(preview)
     assert any(row["node_type"] == "diff-added" and row.get("state", {}).get("new_line") == 1 and row.get("state", {}).get("highlights") for row in walk(preview))
     assert any(row["node_type"] == "diff-removed" for row in walk(preview))
@@ -153,7 +156,7 @@ def test_rename_preview_keeps_old_content_and_worktree_edits(app_factory, isolat
     calls = isolated_git / "difft-calls"
     if fallback:
         monkeypatch.setenv("PATH", str(failing_difft) + os.pathsep + os.environ["PATH"])
-        monkeypatch.setenv("GIT_MASTER_TEST_DIFFT_CALLS", str(calls))
+        monkeypatch.setenv("DIFFT_FIXTURE_CALLS", str(calls))
     root, repo = worktree(app_factory, isolated_git)
     base = "".join(f"unchanged line {n}\n" for n in range(20))
     (repo / "tracked.txt").write_text(base, encoding="utf-8")
@@ -174,11 +177,15 @@ def test_rename_preview_keeps_old_content_and_worktree_edits(app_factory, isolat
     app.change(repo, path.name, "diff")
     tree = app.wait(lambda t: app.idle(t) and "working rename edit" in text(find(t, "worktree-diff") or {}), "rename diff completed")
     preview = find(tree, "worktree-diff")
-    output = text(preview)
+    if fallback:
+        assert calls.read_text().splitlines() == ["render", "render"]
+    app.change(repo, path.name, "diff-staged")
+    staged_preview = find(app.tree(), "worktree-diff")
+    output = text(preview) + text(staged_preview)
     assert "tracked.txt" in output and path.name in output
     assert "Staged" in output and "Working tree" in output
     assert "unrelated sentinel" not in output and "renamed1.txt" not in output
-    sections = rename_diff_sections(preview)
+    sections = rename_diff_sections(preview) | rename_diff_sections(staged_preview)
     staged_rows, working_rows = sections["Staged"], sections["Working tree"]
     assert not has_diff_line(staged_rows, "diff-added", "unchanged line 0")
     if edited:
@@ -190,7 +197,7 @@ def test_rename_preview_keeps_old_content_and_worktree_edits(app_factory, isolat
     assert has_diff_line(working_rows, "diff-removed", "unchanged line 11", 12)
     assert has_diff_line(working_rows, "diff-added", "working rename edit", 12)
     if fallback:
-        assert calls.read_text().splitlines() == ["render", "render"], "both previews must actually attempt difft"
+        assert calls.read_text().splitlines() == ["render"] * 4, "each selection must render both sections"
     assert git(repo, "ls-files", "--stage", "-z") == before_index
     assert git(repo, "status", "--porcelain", "-z") == before_status
     assert path.read_bytes() == before and not (repo / "tracked.txt").exists()
@@ -226,7 +233,7 @@ def test_rename_preview_keeps_old_content_and_worktree_edits(app_factory, isolat
     assert path.read_bytes() == before and not (repo / "tracked.txt").exists()
     assert (repo / "renamed1.txt").read_text() == "unrelated sentinel\n"
     if fallback:
-        assert calls.read_text().splitlines() == ["render"] * 5
+        assert calls.read_text().splitlines() == ["render"] * 7
 
 
 def rename_diff_sections(preview):

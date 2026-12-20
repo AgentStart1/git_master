@@ -16,10 +16,13 @@ def test_remote_menu_action_survives_held_mouse_press(app_factory, isolated_git,
     app.click("remote-more-origin")
     node = "log-remote-origin-reset" if action == "reset" else f"remote-{action}-origin"
     point = app.point(node)
-    before = app.tree()["state"]["view_revision"]
+    bounds = app.node(node)["bounds"]
+    region = tuple(bounds[k] for k in ("x", "y", "width", "height"))
+    before = pyautogui.screenshot(region=region).tobytes()
     pyautogui.mouseDown(*point)
     try:
-        app.wait(lambda t: t["state"]["view_revision"] > before, "frame while menu item held")
+        wait_for(lambda: pyautogui.screenshot(region=region).tobytes() != before,
+                 description="painted menu feedback while held")
         assert (app.node(node) or {}).get("bounds"), "menu unmounted during press"
     finally:
         pyautogui.mouseUp()
@@ -40,8 +43,7 @@ def test_remote_menu_action_survives_held_mouse_press(app_factory, isolated_git,
 @pytest.mark.p1
 @pytest.mark.parametrize("kind", ["file", "stash"])
 def test_new_preview_target_hides_old_content_while_read_is_held(app_factory, isolated_git, monkeypatch, kind):
-    folder = isolated_git / "read-gate"
-    monkeypatch.setenv("GIT_MASTER_TEST_WORKTREE_READ_GATE", str(folder))
+    from file_lease import hold_open
     root = isolated_git / "workspace"
     repo = make_repo(root / "project")
     if kind == "file":
@@ -60,26 +62,26 @@ def test_new_preview_target_hides_old_content_while_read_is_held(app_factory, is
     app.tab("change" if kind == "file" else "stash")
     app.click(first)
     assert "ONLY_OLD_PREVIEW" in text(find(app.tree(), "worktree-diff"))
-    folder.mkdir()
-    try:
+    if kind == "file":
+        target = repo / "b.txt"
+    else:
+        oid = git(repo, "rev-parse", f"{ids[1]}:tracked.txt").strip()
+        target = repo / ".git" / "objects" / oid[:2] / oid[2:]
+    with hold_open(target) as entered:
         app.click(second, await_operation=False)
-        wait_for(lambda: (folder / "entered").exists(), description="second preview held")
+        entered()
         tree = app.wait(lambda t: t["state"]["worktree_loading"], "loading target")
         assert "ONLY_OLD_PREVIEW" not in text(find(tree, "worktree-diff"))
-        assert "Loading preview" in text(find(tree, "worktree-diff"))
+        assert "正在读取差异" in text(find(tree, "worktree-diff"))
         pyautogui = __import__("pyautogui")
         pyautogui.screenshot().save(app.artifacts / "pending-target.png")
-    finally:
-        (folder / "release").touch()
     app.wait(lambda t: not t["state"]["worktree_loading"] and "ONLY_NEW_PREVIEW" in text(find(t, "worktree-diff") or {}), "new target published")
 
 
 @pytest.mark.p1
 @pytest.mark.parametrize("read", ["detail", "worktree"])
 def test_same_workspace_rescan_keeps_pending_read_owned_after_reindex(app_factory, isolated_git, monkeypatch, read):
-    folder = isolated_git / "read-gate"
-    key = "GIT_MASTER_TEST_DETAIL_READ_GATE" if read == "detail" else "GIT_MASTER_TEST_WORKTREE_READ_GATE"
-    monkeypatch.setenv(key, str(folder))
+    from file_lease import hold_open
     root = isolated_git / "workspace"
     repo = make_repo(root / "z-target")
     (repo / "pending.txt").write_text("pending target data\n", encoding="utf-8")
@@ -87,16 +89,19 @@ def test_same_workspace_rescan_keeps_pending_read_owned_after_reindex(app_factor
     if read == "worktree":
         app.select(0, repo)
         app.tab("change")
-    folder.mkdir()
-    try:
+    if read == "detail":
+        # A non-HEAD local reference is enumerated only by the detail loader.
+        git(repo, "branch", "slow-branch")
+        target = repo / ".git" / "refs" / "heads" / "slow-branch"
+    else:
+        target = repo / "pending.txt"
+    with hold_open(target) as entered:
         app.click("repo-0" if read == "detail" else "change-diff-0", await_operation=False)
-        wait_for(lambda: (folder / "entered").exists(), description="read held before rescan")
+        entered()
         make_repo(root / "a-new")
         app.click("workspace-menu")
         app.click("recent-workspace-0", await_operation=False)
         app.wait(lambda t: not t["state"]["scanning"] and "a-new" in text(find(t, "repo-list") or t), "same workspace rescanned")
-    finally:
-        (folder / "release").touch()
     app.wait(lambda t: not t["state"]["loading_detail"] and not t["state"]["worktree_loading"] and t["state"].get("path") and Path(t["state"]["path"]).resolve() == repo.resolve(), "original request completes after repository reorder")
     if read == "worktree":
         assert "pending target data" in text(find(app.tree(), "worktree-diff"))

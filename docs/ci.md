@@ -2,7 +2,7 @@
 
 ## 检查与产物
 
-[CI 工作流](../.github/workflows/ci.yml)在相关文件变更触发的 `main` 推送和以 `main` 为基准的 PR 中运行。Linux、macOS 和 Windows 检查默认构建。Linux E2E 作业运行驱动单元测试、构建普通桌面可执行文件并执行 Rust 回归，PR 还在独立 D-Bus 会话与 Xvfb 下通过 AT-SPI串行运行桌面 pytest。即使测试失败，作业也会上传已有的 `test-results/` 诊断产物，保留 7 天。平台依赖和本地验证命令见[桌面测试与覆盖](testing.md)。
+[CI 工作流](../.github/workflows/ci.yml)在相关文件变更触发的 `main` 推送和以 `main` 为基准的 PR 中运行。Linux、macOS 和 Windows 检查默认构建。Linux E2E 作业从系统 Python 创建继承系统包的虚拟环境，先导入 GI 和 pyatspi 验证原生扩展，再运行驱动单元测试、构建普通桌面可执行文件并执行 Rust 回归，PR 还在独立 D-Bus 会话与 Xvfb 下通过 AT-SPI 串行运行桌面 pytest。即使测试失败，作业也会上传已有的 `test-results/` 诊断产物，保留 7 天。平台依赖和本地验证命令见[桌面测试与覆盖](testing.md)。
 
 ## 发布包
 

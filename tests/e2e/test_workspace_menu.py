@@ -33,11 +33,14 @@ def test_workspace_menu_action_survives_mouse_press(app_factory, isolated_git, a
     app = app_factory(root)
     app.click("workspace-menu")
     position = app.point(action)
-    before = app.tree()["state"]["view_revision"]
+    bounds = app.node(action)["bounds"]
+    region = tuple(bounds[k] for k in ("x", "y", "width", "height"))
+    before = pyautogui.screenshot(region=region).tobytes()
     pyautogui.mouseDown(*position)
     try:
         # Let GPUI publish a fresh frame while the mouse is held, as during a human click.
-        app.wait(lambda t: t["state"]["view_revision"] > before, "frame during held menu press")
+        wait_for(lambda: pyautogui.screenshot(region=region).tobytes() != before,
+                 description="painted menu feedback while held")
         assert (app.node(action) or {}).get("bounds"), "menu dismissed before click release"
     finally:
         pyautogui.mouseUp()

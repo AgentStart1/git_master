@@ -18,8 +18,7 @@ def test_logs_titlebar_blank_area_moves_window_and_preserves_controls(app_factor
     before = logs.window_geometry()
     # Real desktop input in the title's blank area, away from theme/window controls.
     x, y, width, height = before
-    logical = find(logs.tree(), "logs-root")["bounds"]
-    pyautogui.moveTo(x + width * 0.55, y + title_y * height / logical["height"])
+    pyautogui.moveTo(x + width * 0.55, y + title_y * logs.scale())
     pyautogui.dragRel(80, 24, duration=0.5)
     def moved():
         current = logs.window_geometry()

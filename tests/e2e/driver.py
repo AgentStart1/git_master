@@ -43,7 +43,7 @@ def wait_for(predicate, *, timeout=15, description="condition"):
 
 
 class App:
-    def __init__(self, binary, workspace, artifacts, env, *, wait_scan=True):
+    def __init__(self, binary, workspace, artifacts, env, *, wait_scan=True, state_link=None, process_env=None):
         self.artifacts = artifacts
         artifacts.mkdir(parents=True, exist_ok=True)
         self.output = (artifacts / "app.log").open("wb")
@@ -52,10 +52,17 @@ class App:
         config_dir.mkdir(exist_ok=True)
         config = config_dir / ".gitconfig"
         config.touch()
-        self.proc = subprocess.Popen([str(binary), str(workspace)], env={**env,
+        state = (artifacts / "state").resolve()
+        if state_link:
+            import tempfile
+            link, attach = state_link
+            state.mkdir(exist_ok=True)
+            attach(Path(tempfile.mkdtemp(dir=state)) / "old")
+            state = link
+        self.proc = subprocess.Popen([str(binary), str(workspace)], env={**env, **(process_env or {}),
             "GIT_CONFIG_GLOBAL": str(config), "GIT_CONFIG_NOSYSTEM": "1",
             "APPDATA": str(config_dir), "XDG_CONFIG_HOME": str(config_dir),
-            "LOCALAPPDATA": str((artifacts / "state").resolve())},
+            "LOCALAPPDATA": str(state)},
             stdout=self.output, stderr=subprocess.STDOUT)
         self.last_tree = None
         self.window = None
@@ -168,6 +175,16 @@ class App:
             return tuple(int(values[key]) for key in ("X", "Y", "WIDTH", "HEIGHT"))
         raise AssertionError("Desktop input currently supports Windows and Linux/X11")
 
+    def scale(self):
+        if sys.platform != "win32":
+            return 1.0
+        from ctypes import wintypes
+        get_dpi = ctypes.windll.user32.GetDpiForWindow
+        get_dpi.argtypes = [wintypes.HWND]
+        dpi = get_dpi(self.window)
+        assert dpi > 0
+        return dpi / 96.0
+
     def point(self, node_id, fraction=(0.5, 0.5), *, scroll=False):
         # Importing on Windows sets process DPI awareness before translating coordinates.
         import pyautogui
@@ -227,7 +244,7 @@ class App:
 
     def drag(self, node_id, dx, dy, *, fraction=(0.5, 0.5)):
         import pyautogui
-        pyautogui.moveTo(*self.point(node_id, fraction))
+        pyautogui.moveTo(*self.point(node_id, fraction, scroll=node_id == "commit-canvas"))
         pyautogui.dragRel(dx, dy, duration=0.4)
 
     def scroll(self, node_id, steps):
@@ -335,5 +352,14 @@ def assert_copied_text(app, button_id, expected):
             "import tkinter,json; r=tkinter.Tk(); r.withdraw(); "
             "print(json.dumps(r.clipboard_get())); r.destroy()"],
             capture_output=True, text=True, timeout=5)
-        return result.returncode == 0 and json.loads(result.stdout) == expected
+        if result.returncode:
+            raise OSError(f"clipboard reader exited with {result.returncode}")
+        actual = json.loads(result.stdout)
+        if actual != expected:
+            # Report lengths and the mismatch position without recording clipboard content.
+            common = next((i for i, (a, b) in enumerate(zip(actual, expected)) if a != b),
+                          min(len(actual), len(expected)))
+            raise ValueError(f"clipboard length {len(actual)}, expected {len(expected)}, "
+                             f"first mismatch {common}, sentinel={actual == 'unchanged clipboard sentinel'}")
+        return True
     wait_for(copied_output, description="complete clipboard output")

@@ -2,6 +2,7 @@ from pathlib import Path
 import os
 import subprocess
 import sys
+import tempfile
 import pytest
 from driver import App
 
@@ -48,8 +49,12 @@ def isolated_git(tmp_path, monkeypatch):
 @pytest.fixture
 def app_factory(binary, request, isolated_git):
     apps = []
+    parent = Path(request.config.getoption("--artifacts")) / request.node.name
+    parent.mkdir(parents=True, exist_ok=True)
+    # Share preferences across restarts inside a case, never across pytest runs.
+    folder = Path(tempfile.mkdtemp(dir=parent))
+
     def launch(workspace, **options):
-        folder = Path(request.config.getoption("--artifacts")) / request.node.name
         app = App(binary, workspace, folder, os.environ.copy(), **options)
         apps.append(app)
         return app

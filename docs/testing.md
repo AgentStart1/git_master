@@ -10,7 +10,7 @@
 python -m pip install -r tests/requirements.txt
 ```
 
-在已解锁 Windows 桌面运行：
+Windows 需要已解锁的桌面。默认套件通过同目录原子替换验证跟随及暂停缓冲，通过归档当前文件验证空状态、真实 Stage 写入和旧文件保护。Linux 默认套件对这三种场景执行真实进程跨年，必须另行验收。两端均运行重命名和原地截断测试。
 
 ```sh
 python -m pytest tests/e2e -v --junitxml=test-results/e2e.xml
@@ -18,14 +18,14 @@ python -m pytest tests/e2e -v --junitxml=test-results/e2e.xml
 
 套件只构建一次专用 `git_master_e2e.exe`，不影响已经运行的开发可执行文件。它会移动鼠标并将自己的窗口置于前台，运行时避免操作桌面。测试必须串行，不要在共享桌面使用 pytest-xdist。
 
-Linux／X11 除 GPUI 构建依赖外，还需 `python3-venv`、`python3-gi`、`python3-pyatspi`、`at-spi2-core`、`dbus-x11`、`mesa-vulkan-drivers`、`xvfb`、`xauth`、`xdotool`、`xclip`、`scrot`、`gnome-screenshot` 和 `python3-tk`。Unicode 日志用例需要中文字体回退。最小环境可用 `fc-match 'monospace:charset=4e2d'` 检查，必要时安装 `fonts-droid-fallback`。使用系统解释器创建虚拟环境，保持 GI 原生扩展 ABI 一致。安装后运行：
+Linux／X11 除 GPUI 构建依赖外，还需 `python3-venv`、`python3-gi`、`python3-pyatspi`、`at-spi2-core`、`dbus-x11`、`libglib2.0-bin`、`libfaketime`、`mesa-vulkan-drivers`、`xvfb`、`xauth`、`xdotool`、`xclip`、`scrot`、`gnome-screenshot` 和 `python3-tk`。Unicode 日志用例需要中文字体回退。最小环境可用 `fc-match 'monospace:charset=4e2d'` 检查，必要时安装 `fonts-droid-fallback`。使用系统解释器创建虚拟环境，保持 GI 原生扩展 ABI 一致。安装后运行：
 
 ```sh
 /usr/bin/python3 -m venv --system-site-packages .venv
 . .venv/bin/activate
 python -m pip install -r tests/requirements.txt
 python -c "import gi, pyatspi; from gi.repository import Atspi, GLib"
-dbus-run-session -- xvfb-run -a -s "-screen 0 1600x1200x24" python -m pytest tests/e2e -v --junitxml=test-results/e2e.xml
+sh tests/run-x11.sh -v --junitxml=test-results/e2e.xml
 ```
 
 仅在开发主机或独立构建环境执行前两行。Linux 纯运行环境只执行最后一行，两个参数均指定已传入的同平台产物。应用须可执行，夹具会复制到可执行的临时目录并验证版本。
@@ -33,12 +33,12 @@ dbus-run-session -- xvfb-run -a -s "-screen 0 1600x1200x24" python -m pytest tes
 ```sh
 cargo build --locked
 rustc --edition=2024 tests/fixtures/difft_failure.rs -o target/debug/difft_failure
-dbus-run-session -- xvfb-run -a -s "-screen 0 1600x1200x24" python -m pytest tests/e2e --app-binary target/debug/git_master --failing-difft-binary target/debug/difft_failure
+sh tests/run-x11.sh --app-binary target/debug/git_master --failing-difft-binary target/debug/difft_failure
 ```
 
 Windows 用 `--app-binary target/debug/git_master_e2e.exe` 复用先前专用构建，或用 `--app-binary target/debug/git_master.exe` 运行 `cargo build --locked` 生成的程序。仅用于运行的桌面测试环境还可传入 `--failing-difft-binary PATH`，指定在构建机上由 `tests/fixtures/difft_failure.rs` 编译的夹具可执行文件，避免要求测试桌面安装 Rust 编译器。`-m p0` 只选关键用例，`-m p1` 选择核心流程用例。自定义选项前显式指定 `tests/e2e`，让 pytest 加载套件选项。此驱动尚未实现 macOS 桌面输入和 Wayland。
 
-各测试使用独立临时仓库、合成身份、禁用的个人／系统 Git 配置、仅本地远端和独立回环端口。夹具拆除时终止每个应用进程。超时轮询可观察条件，不假设操作在固定休眠后完成。测试代码不得操作开发者仓库。
+各测试使用独立临时仓库、合成身份、禁用的个人／系统 Git 配置、仅本地远端和每次运行新建的状态目录。同一用例重启时复用偏好，避免上轮运行的文件影响断言。夹具拆除时终止每个应用进程。超时轮询可观察条件，不假设操作在固定休眠后完成。测试代码不得操作开发者仓库。
 
 ## P0/P1 覆盖
 
@@ -89,7 +89,7 @@ P0 表示数据完整性或破坏性操作前的明确批准。P1 表示核心�
 
 四个桌面用例覆盖分支删除拒绝、checkout 拒绝、stash 删除取消，以及 stash Apply 多次失败后重试成功。它们检查历史／过滤器恢复、Git 引用、索引／文件，以及每次尝试的新完成结果。三个用例在修复前可执行文件上失败，重复 Apply 是额外恢复覆盖。分支变更失败时保留先前可见分支，据此重建历史。取消显式发布取消结果并释放忙碌状态。
 
-驱动确认检查包含确认和取消对话框消失却没有新结果的情况。测试快照在绘制后发出，按单调递增视图修订发布；迟到或重复 worker 结果不能替换新快照。一个 Rust 回归不依赖时序地强制乱序发布。
+驱动单元测试覆盖吞掉点击、只关闭对话框以及新状态仍忙的负例。桌面驱动每次按进程和标题重新查询系统控件，关闭后不复用旧窗口的控件。
 
 工作区菜单中的批量 Fetch／切换分支点击还须等待菜单关闭帧。空工作区没有 Git 操作完成事件，鼠标释放后的旧快照可能仍含菜单按钮位置；未等待关闭就点击下一项会误用这些位置。驱动单元测试用延迟绘制快照验证此顺序，不依赖固定休眠。
 
@@ -103,13 +103,13 @@ Windows 原生对话框通过 UI Automation 检查目标文件夹、取消及切
 
 选择和工作区转换会使读取请求归属失效。已完成旧读取不能清除新加载状态或发布快照。修改操作仍串行执行，作用于原 Git 目标；导航被取代时重新加载当前详情／过滤数据，不恢复操作原来的视图。修改后刷新可见 Change／Stash 数据，不覆盖操作结果消息。
 
-操作点击后，断言前必须观察更新的 `status_revision` 和 idle 状态。修订由测试构建实际状态 setter 发出，因此连续相同消息也能标识不同操作。确认与取消均如此。错误检查只读取 `status-message`，不读仓库路径或完整树。确认后仍保留独立 Git／索引／文件断言；完成信号本身不能证明正确。
+操作前保存状态栏通知编号。操作后必须出现新通知且任务空闲，确认与取消均如此。错误检查只读取状态消息。保留 Git 索引、文件、引用与 stash OID 的独立断言。
 
 用 `python -m pytest tests/unit -q` 运行驱动变异检查。它们故意吞掉鼠标输入，或移除确认但不完成操作，要求驱动拒绝过时成功／错误消息和进行中状态。这些检查独立于桌面 E2E，也在 CI 运行。
 
 系统客户端按进程和准确窗口标题重新获取元素，使用 AutomationId 或 AccessibleId 定位，边界为屏幕坐标。用状态栏的通知编号加空闲状态区分同文操作。
 
-操作确认在生产和测试构建中使用同一跟随主题的 GPUI 组件。测试构建添加边界和状态观测，让桌面测试能点击真实 Cancel／Confirm 控件并执行批准回调。破坏性提示初始焦点为 Cancel，支持 Escape、Tab／方向键、Enter 和 Space。结构化风险字段和预览表通过工具包的字符串提示接口，以 JSON 形式传递；原生目录／文件选择器仍独立。视觉验收要求截图和对应状态比较。
+操作确认使用跟随主题的 GPUI 对话框。驱动按系统边界点击实际按钮，或使用 Escape、Tab、方向键、Enter 和 Space。破坏性提示默认取消，须检查完整按下和释放。原生目录和文件选择器独立验证。
 
 
 ## 诊断产物
@@ -124,7 +124,7 @@ CI 的平台矩阵、运行条件及产物保留时间见 [持续集成与发布
 
 任务反馈回归在 Git hook 暂停真实 Push，再让另一次 Push 以 120 行诊断被拒绝。它验证紧凑与展开面板边界、剩余内容高度、完成后自动折叠、完整剪贴板输出和远端 Git 状态。最后一行诊断具有真实绘制边界：起初必须位于详情视口外，滚轮滚动后完全进入。不能仅凭截图断言滚动成功。通过时的截图保存到该用例产物目录。
 
-Stage、Unstage、Save、Apply、Pop 和 Drop 均需覆盖先前成功或失败后再次操作。核对通知变化、旧详情折叠、最终 Git 索引和文件。短暂进度的外部时序控制尚待验证。
+Stage、Unstage、Save、Apply、Pop 和 Drop 均需覆盖先前成功或失败后再次操作。核对通知变化、旧详情折叠、最终 Git 索引和文件。利用文件租约阻塞操作日志的打开，确认任务进行中，再解除阻塞并检查终态。
 
 Windows 前台激活被拒绝时，驱动仅临时抬高自己的窗口，确认安全标题点属于测试进程后点击，再恢复正常叠放。绝不点击其他应用窗口来获取焦点。
 
@@ -138,9 +138,9 @@ Windows 前台激活被拒绝时，驱动仅临时抬高自己的窗口，确认
 
 日志窗口每秒轮询，最多一个读取在途；手动刷新使用同一串行读取路径。轮询不将内容替换成加载页。独立于框架的 Viewer 模型在暂停跟随时缓冲成功快照，包括有界尾部滚动淘汰时。恢复后采用最新缓冲，在布局时请求底部对齐。向上滚轮立即暂停；向下输入在 GPUI 分发后检查真实滚动句柄，仅到底部才恢复。关闭窗口同时取消计时器和读取发布。所有读取错误保留最近可读快照及缓冲更新，固定高度状态行显示重试错误，不移动暂停视口；轮询无需点击即可恢复。
 
-另有三个 P1 桌面用例在不点击 Refresh 的情况下追加真实日志，断言跟随时绘制末行可见，验证向上滚动会在读取完成和尾部淘汰后仍冻结内容与位置，通过按钮和滚轮恢复，并覆盖自动读取失败／恢复。worker gate 让失败设置具有确定性。两个 Viewer 回归在 GPUI 之外覆盖缓冲／淘汰与自动错误恢复。
+另有三个 P1 桌面用例在不点击 Refresh 的情况下追加真实日志，断言跟随时绘制末行可见，验证向上滚动会在读取完成和尾部淘汰后仍冻结内容与位置，通过按钮和滚轮恢复，并覆盖自动读取失败／恢复。两个 Viewer 回归在 GPUI 之外覆盖缓冲／淘汰与自动错误恢复。
 
-日志读失败要保留显示快照和行位置。重开后旧结果不能覆盖新窗口。需用外部可控文件系统验证延迟，另以 Rust 测试核对窗口代次和读取任务取消。
+日志读失败要保留显示快照和行位置。重开后旧结果不能覆盖新窗口。在临时目录切换目录链接，使旧文件读取受阻期间新窗口可以独立读取新文件，另以 Rust 测试核对窗口代次和读取任务取消。
 
 轮转、截断、跨日和超长 Unicode 用例要核对内容、路径、暂停锚点、实际末行和复制结果。跨日需要独立可控时间环境，不能修改开发主机时钟。
 
@@ -150,9 +150,9 @@ Linux／Xvfb 下，驱动先抬高按 PID／标题选定的原生窗口再聚焦
 
 日志正文使用 GPUI ListState，只测量和绘制可见行及少量额外区域；仅限制总字节或单个文本段，不能限制包含数千 Unicode 行的一帧工作量。显示行是共享的不可变 worker 输出。替换跟随快照会重置列表测量并锚定末尾；暂停快照和列表在恢复前不变。末条在屏外时，测试比较首个完全可见真实行的索引、文本和绘制 y，而非虚构末尾边界。跟随或向下滚动后，仍要求真实末行绘制在视口内。
 
-X11 滚轮输入是一批原生刻度事件。暂停测试须等同一完全可见行（索引、文本、绘制 y）跨两个计时器驱动的绘制帧保持不变，才建立基线。稳定等待发生在修改日志或释放暂停结果之前；更新后的断言仍即时且严格。仅等待 following=false 可能捕获首个刻度，误将其余合法滚轮移动归因于异步读取。
+X11 滚轮输入是一批原生刻度事件。暂停测试须等同一完全可见行（索引、文本、绘制 y）跨两个轮询间隔保持不变，才建立基线。稳定等待发生在修改日志或释放暂停结果之前；更新后的断言仍即时且严格。仅等待 following=false 可能捕获首个刻度，误将其余合法滚轮移动归因于异步读取。
 
-五个几何回归覆盖原生窗口缩放、远离尾部钳制的暂停换行行锚点、带缓冲读取的快速滚轮反转、先暂停初始读取再滚到开头附近，以及被列表 padding 裁切的末行。读取 gate 防止后续轮询修补 resize／follow 状态。实际 ListState 视口和首个部分可见行有只读绘制边界。只有某帧将真实尾部绘制进视口后才恢复跟随，并通过输入／帧归属拒绝被取代的检查。测试快照捕获该帧实际渲染状态，先于跟随采用待处理快照。缩放暂停视图时，只用共享字体／样式测量有界锚定行，保留其行内相对位置；其余行高由 GPUI 惰性失效。Windows 原生激活要求精确选定句柄，在焦点获确认前保持窗口抬高。
+几何回归要求检查原生缩放、暂停换行锚点、滚轮反转、初始读取期间暂停和被裁切的末行。读取日志行与视口的实际屏幕边界，滚动后核对行号、文本和纵坐标。窗口重开须重新定位，旧结果不得覆盖新内容。
 
 ### 重命名预览
 
@@ -187,3 +187,23 @@ Stash Pop 先应用，再显式检查未合并索引，最后才删除同一 sta
 画布连接直接附着于圆角卡片边界：父连接从卡片底部到父卡片顶部，灰色虚线 gitlink 从右到左。独立于工具包的直角路由器避开其他卡片和引用标签，保留全部 Git 父边，包括合并。HEAD 是附近紧凑引用标签，没有自己的图边。未加载父提交的延续使用蓝色虚线。路由回归覆盖合并父提交、拖动后反转的位置和引用标签障碍；桌面验证还检查绘制端点，并确认没有外部圆点、端口或时间线。
 
 画布占位布局为每个不同的未加载 OID 预留空行，包括父提交边界和模块引用。缺失引用绝不替换或遮盖源行已有提交。占位变成真实提交时，追加稳定器保留这些不同卡片位置。
+## 桌面断言与证据
+
+下表列出回归入口。平台实际结果应按同一提交分别记录。Windows 使用 UIA，Linux 使用 AT-SPI。Windows 原生选目录和标题栏拖动仍归 Windows 验收。
+
+| 原断言 | 系统接口或外部证据 | 回归入口 |
+| --- | --- | --- |
+| U1.1 仓库及子模块选择、搜索、主题 | UIA 和 AT-SPI 的选择态、详情路径、真实剪贴板输入、重启后偏好 | test_appearance、test_repository、test_workspace_dialog |
+| U1.4 菜单保持到释放，Esc 回焦 | 按下时局部画面变化、控件仍在、释放后的业务结果与焦点环 | test_workspace_menu、test_structure_regressions、test_focus_visibility |
+| U1.2 暂存、撤销、冲突、stash、分支和 reset | 操作前后文件字节、索引、OID 和目标引用，按真实分区分别读取差异行 | test_worktree、test_confirmations、test_sync、test_safety_gaps |
+| U1.5 删除和重置确认、取消及受阻恢复 | 确认前后真实引用、默认取消、键盘确认、目标身份、未合并索引和文件保护 | test_confirmations、test_failure_recovery、test_safety_gaps |
+| 连续同错后成功 | 每轮新通知加空闲、关闭错误弹窗、核对文件及 stash 身份 | test_failure_recovery、test_worktree |
+| 切仓、返回原仓库及同路径子模块 | 真实 Git hook 进入标记、忙态、释放后的历史、筛选、远端引用和模块文件 | test_async_races |
+| U1.3 提交画布与历史 | 系统激活、详情完整 OID、关闭回焦、父提交和泳道、实际连线像素、拖动与 Git 拓扑 | test_accessibility、test_canvas_references、test_history_loading、test_navigation_gaps |
+| U1.6 日志双窗与滚动 | 进程和标题、UIA 展开与调用、AT-SPI 动作、独立日志文件、可见行和视口边界 | test_accessibility、test_logs、test_log_geometry |
+| 扫描取消及切仓后迟到的分支、工作树、stash 读取 | 阻塞临时 Git 配置、引用、文件或对象的真实打开，核对旧结果释放后的当前路径和内容 | test_workspace_dialog、test_structure_regressions |
+| 重复工作树操作的进度与终态 | 操作日志文件租约、任务详情折叠、通知变更、索引及 stash 身份 | test_task_status |
+| 关闭重开、排队刷新、暂停期间的迟到结果 | 独立目录链接、文件打开冲突、手动及自动读取时间、缓冲提示、可见行和位置 | test_logs、test_log_geometry |
+| 日志轮转与跨年 | 重命名、原地截断、双日期文件、首轮刷新、旧文件字节及下一次真实 Stage 写入 | test_log_rotation |
+
+文件冲突用例在 Windows 使用 oplock，在 Linux 使用本地文件系统的写租约。Rust 的 daily_path_switches_at_local_midnight_across_year_and_leap_day 回归使用固定偏移日期验证跨年和闰日文件名切换。Linux 跨年用例仅为被测程序及其子进程设置 libfaketime，从 UTC 2030 年末自然推进，保留单调时钟。测试进程、宿主时钟和其他任务不变。Linux 全套运行要求真实桌面会话或 Xvfb、可用的 AT-SPI 总线及支持租约的临时目录。

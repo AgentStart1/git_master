@@ -40,10 +40,10 @@ def log_path(app, tree):
     return path
 
 
-def setup(app_factory, isolated_git):
+def setup(app_factory, isolated_git, **options):
     root = isolated_git / "workspace"
     repo = make_repo(root / "project")
-    app = app_factory(root)
+    app = app_factory(root, **options)
     app.select(0, repo)
     return app, repo
 
@@ -182,18 +182,14 @@ def test_missing_logs_and_read_error_can_refresh_and_recover(app_factory, isolat
 
 @pytest.mark.p1
 def test_closing_loading_logs_does_not_reopen_on_completion(app_factory, isolated_git, monkeypatch):
-    gate = isolated_git / "log-gate"
-    monkeypatch.setenv("GIT_MASTER_TEST_LOGS_GATE", str(gate))
+    from file_lease import hold_open, operation_file
     app, repo = setup(app_factory, isolated_git)
-    gate.mkdir()
-    try:
+    with hold_open(operation_file(app)) as entered:
         logs = open_logs(app)
-        wait_for(lambda: (gate / "entered").exists(), description="log reader held")
+        entered()
         logs.wait(lambda t: find(t, "logs-panel").get("state", {}).get("phase") == "loading", "log read pending")
         logs.click("logs-close")
         closed(app)
-    finally:
-        (gate / "release").touch()
     logs = open_logs(app)
     ready(logs, "Application started")
     if sys.platform == "win32":
@@ -281,25 +277,18 @@ def test_paused_logs_keep_position_when_bounded_tail_rolls(app_factory, isolated
 
 @pytest.mark.p1
 def test_auto_refresh_failure_retains_content_and_recovers(app_factory, isolated_git, monkeypatch):
-    gate = isolated_git / "auto-error-gate"
-    monkeypatch.setenv("GIT_MASTER_TEST_LOGS_GATE", str(gate))
     app, _ = setup(app_factory, isolated_git)
     logs = open_logs(app)
     tree = ready(logs, "Application started")
     path = log_path(app, tree)
     original = find(tree, "logs-content")["text"]
-    gate.mkdir()
-    try:
-        wait_for(lambda: (gate / "entered").exists(), description="automatic log read held")
-        path.unlink()
-        path.mkdir()
-    finally:
-        (gate / "release").touch()
+    path.unlink()
+    path.mkdir()
     try:
         tree = logs.wait(lambda t: log_state(t)["refresh_error"] is not None, "automatic read error surfaced")
         assert find(tree, "logs-content")["text"] == original
         assert "Cannot read" in text(find(tree, "logs-refresh-error"))
-        assert 0 < find(tree, "logs-refresh-error")["bounds"]["height"] <= 24
+        assert 0 < find(tree, "logs-refresh-error")["bounds"]["height"] <= 24 * logs.scale()
     finally:
         path.rmdir()
     marker = "AUTO_RECOVERED_" + uuid.uuid4().hex
@@ -312,8 +301,6 @@ def test_auto_refresh_failure_retains_content_and_recovers(app_factory, isolated
 @pytest.mark.p1
 @pytest.mark.parametrize("manual", [False, True], ids=["automatic", "manual"])
 def test_paused_read_errors_preserve_content_and_viewport(app_factory, isolated_git, monkeypatch, manual):
-    gate = isolated_git / "paused-error-gate"
-    monkeypatch.setenv("GIT_MASTER_TEST_LOGS_GATE", str(gate))
     app, _ = setup(app_factory, isolated_git)
     logs = open_logs(app)
     tree = ready(logs, "Application started")
@@ -326,23 +313,21 @@ def test_paused_read_errors_preserve_content_and_viewport(app_factory, isolated_
     original = find(tree, "logs-content")["text"]
     original_anchor = anchor(tree)
     backup = path.with_suffix(".saved")
-    gate.mkdir()
     try:
-        wait_for(lambda: (gate / "entered").exists(), description="paused automatic read held")
         path.rename(backup)
         path.mkdir()
+        tree = logs.wait(lambda t: log_state(t)["refresh_error"] and
+                         log_state(t)["refresh"].startswith("自动读取 "), "automatic read failed")
         if manual:
             logs.click("logs-refresh")
-        completed = log_state(logs.tree())["completed_reads"]
-        (gate / "release").touch()
-        tree = logs.wait(lambda t: log_state(t)["completed_reads"] >= completed + (2 if manual else 1), "failed reads completed")
+            tree = logs.wait(lambda t: log_state(t)["refresh_error"] and
+                             log_state(t)["refresh"].startswith("手动刷新 "), "manual read failed")
         screenshot(logs, f"paused-{manual}-read-error.png")
         assert find(tree, "logs-content")["text"] == original, "read errors must retain the paused snapshot"
         assert_same_anchor(tree, original_anchor)
         assert not log_state(tree)["following"]
-        assert find(tree, "logs-refresh-error")["bounds"]["height"] <= 24
+        assert find(tree, "logs-refresh-error")["bounds"]["height"] <= 24 * logs.scale()
     finally:
-        (gate / "release").touch()
         if path.is_dir():
             path.rmdir()
         if backup.exists():
@@ -357,103 +342,114 @@ def test_paused_read_errors_preserve_content_and_viewport(app_factory, isolated_
     logs.wait(end_visible, "recovered pending logs followed")
 
 
-@pytest.fixture
-def result_gate(isolated_git, monkeypatch):
-    folder = isolated_git / "log-results"
-    monkeypatch.setenv("GIT_MASTER_TEST_LOGS_RESULT_GATE", str(folder))
-    class Gate:
-        def arm(self, *tickets):
-            folder.mkdir()
-            for ticket in tickets:
-                (folder / f"{ticket}.hold").touch()
-            (folder / "armed").touch()
-        def entered(self, ticket):
-            wait_for(lambda: (folder / f"{ticket}.entered").exists(), description=f"snapshot {ticket} captured")
-        def release(self, ticket):
-            (folder / f"{ticket}.release").touch()
-        def finished(self, ticket):
-            wait_for(lambda: (folder / f"{ticket}.completed").exists(), description=f"snapshot {ticket} worker finished")
-        def started(self, ticket):
-            return (folder / f"{ticket}.entered").exists()
-    gate = Gate()
-    yield gate
-    if folder.exists():
-        for hold in folder.glob("*.hold"):
-            (folder / (hold.stem + ".release")).touch()
+def redirected_logs(app_factory, isolated_git):
+    # Separate directory entries let an old open remain blocked on its own file
+    # while a new window or queued request opens the replacement independently.
+    root = isolated_git / "workspace"
+    make_repo(root / "project")
+    link = isolated_git / "active-logs"
+
+    def attach(directory):
+        directory.mkdir(parents=True, exist_ok=True)
+        if sys.platform == "win32":
+            import _winapi
+            _winapi.CreateJunction(str(directory), str(link))
+        else:
+            link.symlink_to(directory, target_is_directory=True)
+
+    app = app_factory(root, state_link=(link, attach))
+    logs = open_logs(app)
+    tree = ready(logs, "Application started")
+    old = log_path(app, tree)
+    replacement = old.parents[2].parent / "new" / "GitMaster" / "logs" / old.name
+    replacement.parent.mkdir(parents=True)
+
+    def switch(destination=replacement):
+        link.rename(isolated_git / ("previous-logs-" + uuid.uuid4().hex))
+        attach(destination.parents[2])
+
+    return app, logs, old, replacement, switch
 
 
 @pytest.mark.p1
-def test_closed_window_snapshot_arrives_after_reopened_window_is_ready(app_factory, isolated_git, result_gate):
-    app, _ = setup(app_factory, isolated_git)
-    old_logs = open_logs(app)
-    tree = ready(old_logs, "Application started")
-    old_generation = tree["state"]["window_generation"]
-    path = log_path(app, tree)
+def test_closed_window_snapshot_arrives_after_reopened_window_is_ready(app_factory, isolated_git):
+    from file_lease import hold_open
+    app, old_logs, path, replacement, switch = redirected_logs(app_factory, isolated_git)
     old_marker = "CLOSED_WINDOW_" + uuid.uuid4().hex
     path.write_text(old_marker + "\n", encoding="utf-8")
     ready(old_logs, old_marker)
-    result_gate.arm(1)
-    result_gate.entered(1)  # Snapshot contains old_marker before the window closes.
-    old_logs.click("logs-close")
-    closed(app)
-    new_marker = "REOPENED_WINDOW_" + uuid.uuid4().hex
-    path.write_text(new_marker + "\n", encoding="utf-8")
-    logs = open_logs(app)
-    tree = ready(logs, new_marker)  # New window is loaded while old result is held.
-    generation = tree["state"]["window_generation"]
-    assert generation > old_generation
-    logs.window_geometry()  # Native window count must also be exactly one.
-    logs.click("logs-follow")
-    tree = logs.wait(lambda t: not log_state(t)["following"], "new window explicitly paused")
-    completed = log_state(tree)["completed_reads"]
-    result_gate.release(1)
-    result_gate.finished(1)
-    def unchanged_after_old_completion(t):
-        assert t["state"]["window_generation"] == generation
+    old_window = old_logs.window
+    with hold_open(path) as entered:
+        entered()
+        old_logs.click("logs-close")
+        closed(app)
+        new_marker = "REOPENED_WINDOW_" + uuid.uuid4().hex
+        replacement.write_text(new_marker + "\n", encoding="utf-8")
+        switch()
+        logs = open_logs(app)
+        ready(logs, new_marker)
+        logs.window_geometry()
+        assert logs.window != old_window
+        logs.click("logs-follow")
+        tree = logs.wait(lambda t: not log_state(t)["following"], "new window explicitly paused")
+        position = anchor(tree)
+        baseline = log_state(tree)["refresh"]
+    reads = set()
+
+    def unchanged(t):
         assert not log_state(t)["following"]
         content = find(t, "logs-content")["text"]
         assert new_marker in content and old_marker not in content
-        return log_state(t)["completed_reads"] >= completed + 2
-    logs.wait(unchanged_after_old_completion, "new window remains unchanged through later polls")
+        assert_same_anchor(t, position)
+        stamp = log_state(t)["refresh"]
+        if stamp.startswith("自动读取 ") and stamp != baseline:
+            reads.add(stamp)
+        return len(reads) >= 2
+
+    logs.wait(unchanged, "new window remains unchanged through two subsequent reads")
+    current_window = logs.window
+    logs.window_geometry()
+    assert logs.window == current_window
     screenshot(logs, "reopened-window-after-old-result.png")
 
 
 @pytest.mark.p1
-def test_queued_manual_refresh_is_serial_and_inflight_result_obeys_pause(app_factory, isolated_git, result_gate):
-    app, _ = setup(app_factory, isolated_git)
-    logs = open_logs(app)
-    tree = ready(logs, "Application started")
-    path = log_path(app, tree)
+def test_queued_manual_refresh_is_serial_and_inflight_result_obeys_pause(app_factory, isolated_git):
+    from contextlib import ExitStack
+    from file_lease import hold_open
+    app, logs, path, replacement, switch = redirected_logs(app_factory, isolated_git)
     first = "CAPTURED_" + uuid.uuid4().hex
     second = "QUEUED_" + uuid.uuid4().hex
     path.write_text("".join(f"inflight entry {i}\n" for i in range(200)) + first + "\n", encoding="utf-8")
-    result_gate.arm(1, 2)
-    result_gate.entered(1)
-    tree = logs.wait(lambda t: log_state(t)["active_read"] is not None, "first inflight read painted")
-    baseline = log_state(tree)["completed_reads"]
-    ticks = log_state(tree)["poll_ticks"]
-    active = log_state(tree)["active_read"]
-    assert log_state(tree)["active_read_manual"] is False
-    for _ in range(3):
-        logs.click("logs-refresh")
-    tree = logs.wait(lambda t: log_state(t)["poll_ticks"] >= ticks + 2, "timer ticks while first read is held")
-    assert log_state(tree)["active_read"] == active
-    assert log_state(tree)["completed_reads"] == baseline
-    assert log_state(tree)["manual_queued"]
-    assert not result_gate.started(2), "manual or automatic reads must not overlap"
-    path.write_text("".join(f"queued entry {i}\n" for i in range(200)) + second + "\n", encoding="utf-8")
-    result_gate.release(1)
-    result_gate.entered(2)
-    tree = ready(logs, first)
-    tree = logs.wait(lambda t: log_state(t)["completed_reads"] == baseline + 1 and
-        log_state(t)["active_read"] != active and not log_state(t)["manual_queued"], "one queued refresh starts after first result")
-    assert log_state(tree)["active_read_manual"] is True, "a later automatic poll cannot stand in for queued manual refresh"
-    assert not result_gate.started(3)
-    logs.wait(end_visible, "first result followed before pausing inflight refresh")
-    tree = scroll_up_and_pause(logs, 20)
-    original_anchor = anchor(tree)
-    result_gate.release(2)
-    tree = logs.wait(lambda t: log_state(t)["completed_reads"] >= baseline + 2 and log_state(t)["pending"], "inflight queued result buffered using current follow state")
+    replacement.write_text("".join(f"queued entry {i}\n" for i in range(200)) + second + "\n", encoding="utf-8")
+    with ExitStack() as stack:
+        with hold_open(path) as entered:
+            entered()
+            logs.wait(lambda t: log_state(t)["refresh"] == "正在自动读取", "automatic read held")
+            switch()
+            next_open = stack.enter_context(hold_open(replacement))
+            for _ in range(3):
+                logs.click("logs-refresh")
+            logs.wait(lambda t: log_state(t)["refresh"] == "手动刷新已排队", "manual refresh queued")
+            assert not next_open.requested(2.2), "overlapping read while first file is held"
+        next_open()
+        tree = ready(logs, first)
+        assert log_state(tree)["refresh"] == "正在手动刷新"
+        logs.wait(end_visible, "first result followed before pausing inflight refresh")
+        # The next path is distinct so a third open cannot hide behind
+        # the already-broken lease on the queued manual read.
+        third = replacement.parents[3] / "third" / "GitMaster" / "logs" / path.name
+        third.parent.mkdir(parents=True)
+        third.write_text("unexpected third read", encoding="utf-8")
+        with hold_open(third) as overlap:
+            switch(third)
+            tree = scroll_up_and_pause(logs, 20)
+            original_anchor = anchor(tree)
+            assert not overlap.requested(0), "third read overlapped queued manual refresh"
+            assert log_state(tree)["refresh"] == "正在手动刷新"
+            switch()
+    tree = logs.wait(lambda t: log_state(t)["refresh"].startswith("手动刷新 ") and log_state(t)["pending"],
+                     "queued manual refresh buffered using current follow state")
     assert find(tree, "logs-content")["text"].endswith(first)
     assert second not in find(tree, "logs-content")["text"]
     assert_same_anchor(tree, original_anchor)

@@ -23,21 +23,20 @@ def test_remote_reference_cards_have_connections_that_follow_dragging(app_factor
     app.tab("log")
     app.click("log-view-canvas")
     canvas = find(app.wait(lambda t: find(t, "commit-canvas"), "canvas"), "commit-canvas")
-    references = [n for n in walk(canvas) if n.get("state", {}).get("kind") == "reference" and n["node_type"] == "commit-node"]
+    references = [n for n in walk(canvas) if n.get("id", "").startswith("commit-node-heads-")]
     for label in ["HEAD", "feature", "origin/feature", "origin/main", "origin/HEAD", "backup/main"]:
         assert any(label in text(n).splitlines() for n in references), f"missing {label}"
-    edges = [n["state"] for n in walk(canvas) if n["node_type"] == "graph-edge" and n.get("state", {}).get("kind") == "reference"]
     for oid in [local_tip, remote_tip, base]:
-        assert any(e["from_oid"] == f"head:{oid}" and e["to_oid"] == oid and len(e["route"]) >= 2 for e in edges)
+        assert painted_route(canvas, oid)
     import pyautogui
     x, y, width, height = app.window_geometry()
     pyautogui.screenshot(region=(x, y, width, height)).save(app.artifacts / "canvas-references.png")
     ref_id = f"commit-node-heads-head:{local_tip}"
-    route_before = next(e["route"] for e in edges if e["to_oid"] == local_tip)
+    route_before = painted_route(canvas, local_tip)
     app.drag(ref_id, 35, 20)
     def moved(tree):
-        c = find(tree, "commit-canvas") or {}
-        return any(n.get("state", {}).get("kind") == "reference" and n["node_type"] == "graph-edge" and n["state"]["to_oid"] == local_tip and n["state"]["route"] != route_before for n in walk(c))
+        route = painted_route(tree, local_tip)
+        return route and route[0] != route_before[0] and route[-1] == route_before[-1]
     app.wait(moved, "reference line follows moved card")
     assert not find(app.tree(), "commit-details"), "dragging a reference must not open details"
     assert git(repo, "rev-parse", "HEAD").strip() == local_tip
@@ -55,31 +54,55 @@ def test_head_is_centered_and_stays_fixed_when_commit_is_dragged(app_factory, is
     tree = app.wait(lambda t: find(t, "commit-canvas"), "canvas")
     head_id = f"commit-node-heads-head:{oid}"
     commit_id = f"commit-node-main-{oid}"
-    head = find(tree, head_id)["state"]
-    commit = find(tree, commit_id)["state"]
-
-    def route(tree):
-        return next(n["state"]["route"] for n in walk(find(tree, "commit-canvas"))
-                    if n["node_type"] == "graph-edge"
-                    and n.get("state", {}).get("kind") == "reference"
-                    and n["state"]["to_oid"] == oid)
-
-    center_y = commit["world_y"] + commit["height"] / 2
-    assert head["world_y"] + head["height"] / 2 == pytest.approx(center_y)
-    assert head["world_x"] == pytest.approx(commit["world_x"] + commit["width"] + 12)
-    before = route(tree)
-    assert before == [[head["world_x"], center_y], [commit["world_x"] + commit["width"], center_y]]
+    head = find(tree, head_id)["bounds"]
+    commit = find(tree, commit_id)["bounds"]
+    before = painted_route(tree, oid)
+    assert before and abs(before[0][1] - before[-1][1]) <= 1
+    # The commit card is 236 logical pixels wide, with a 12-pixel gap.
+    assert head["x"] - commit["x"] - commit["width"] == pytest.approx(12 * commit["width"] / 236, abs=2)
+    assert max(y for _, y in before) - min(y for _, y in before) <= 2
     app.drag(commit_id, -30, 60)
-    tree = app.wait(lambda t: route(t) != before, "reference line follows commit drag")
-    moved_head = find(tree, head_id)["state"]
-    moved_commit = find(tree, commit_id)["state"]
-    assert (moved_head["world_x"], moved_head["world_y"]) == (head["world_x"], head["world_y"])
-    assert moved_commit["world_x"] < commit["world_x"]
-    assert moved_commit["world_y"] > commit["world_y"]
-    assert route(tree)[0] == before[0]
-    assert route(tree)[-1] == [moved_commit["world_x"] + moved_commit["width"],
-                               moved_commit["world_y"] + moved_commit["height"] / 2]
+    tree = app.wait(lambda t: (route := painted_route(t, oid)) and route[-1] != before[-1],
+                    "reference line follows commit drag")
+    moved_head = find(tree, head_id)["bounds"]
+    moved_commit = find(tree, commit_id)["bounds"]
+    assert moved_head == head
+    assert moved_commit["x"] < commit["x"]
+    assert moved_commit["y"] > commit["y"]
+    assert painted_route(tree, oid)[0] == before[0]
     assert not find(tree, "commit-details"), "dragging a commit must not open details"
     import pyautogui
     x, y, width, height = app.window_geometry()
     pyautogui.screenshot(region=(x, y, width, height)).save(app.artifacts / "independent-head-after-drag.png")
+
+
+def painted_route(tree, oid):
+    """Trace the actual light gray connector between two UIA/AT-SPI card edges."""
+    import pyautogui
+    from collections import deque
+
+    head = find(tree, f"commit-node-heads-head:{oid}")["bounds"]
+    commit = find(tree, f"commit-node-main-{oid}")["bounds"]
+    start = (head["x"], head["y"] + head["height"] // 2)
+    end = (commit["x"] + commit["width"], commit["y"] + commit["height"] // 2)
+    left, top = end[0], min(start[1], end[1]) - 4
+    width, height = start[0] - left, abs(end[1] - start[1]) + 9
+    assert width > 4
+    pixels = pyautogui.screenshot(region=(left, top, width, height)).convert("RGB").load()
+    queue = deque([(width - 2, start[1] - top + dy, [start]) for dy in (0, -1, 1)])
+    seen = set()
+    while queue:
+        x, y, path = queue.popleft()
+        if (x, y) in seen or not (0 <= x < width and 0 <= y < height):
+            continue
+        seen.add((x, y))
+        rgb = pixels[x, y]
+        if max(rgb) - min(rgb) > 20 or min(rgb) < 65:
+            continue
+        path = path + [(left + x, top + y)]
+        if x <= 1 and abs(top + y - end[1]) <= 2:
+            return path + [end]
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                queue.append((x + dx, y + dy, path))
+    return []

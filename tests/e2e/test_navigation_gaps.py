@@ -21,19 +21,20 @@ def test_empty_workspace_and_clean_repo_refresh_external_changes(app_factory, is
     app = app_factory(root)
     app.select(0, repo)
     app.tab("change")
-    assert "Working tree clean" in text(app.tree())
+    assert "工作区干净" in text(app.tree())
     (repo / "external.txt").write_text("external edit\n", encoding="utf-8")
     app.click("worktree-refresh")
     app.wait(lambda t: app.idle(t) and "external.txt" in text(t), "external change refreshed")
-    assert "●" in text(find(app.tree(), "repo-0"))
+    assert "有更改" in text(find(app.tree(), "repo-0"))
     app.tab("info")
-    assert "1 new" in text(find(app.tree(), "info-content"))
+    assert "新增 1" in text(find(app.tree(), "info-content"))
     app.tab("stash")
-    assert "No stashes" in text(app.tree())
+    assert "没有暂存记录" in text(app.tree())
     app.click("stash-save")
     app.wait(lambda t: app.idle(t) and "Git operation complete" in text(t), "untracked-only stash saved")
     oid = git(repo, "rev-parse", "refs/stash").strip()
     app.click(f"stash-select-{oid}")
+    app.click("stash-section-Untracked files")
     app.wait(lambda t: app.idle(t) and "external edit" in text(find(t, "worktree-diff") or {}), "stash title preview")
     assert "Staged changes" not in text(find(app.tree(), "worktree-diff"))
     assert "Working tree changes" not in text(find(app.tree(), "worktree-diff"))
@@ -62,7 +63,7 @@ def test_special_file_preview_stage_unstage(app_factory, isolated_git, kind):
     app.wait(lambda t: app.idle(t) and text(find(t, "worktree-diff") or {}), "special preview")
     preview = text(find(app.tree(), "worktree-diff"))
     if kind == "binary":
-        assert "binary" in preview.lower()
+        assert "二进制文件" in preview or "binary" in preview.lower()
     elif kind == "unicode":
         assert "中文" in preview and "→" in preview
     else:

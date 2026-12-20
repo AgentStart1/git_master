@@ -22,11 +22,7 @@ def test_markdown_body_switches_to_source_and_copies_original(app_factory, isola
     tree = app.wait(lambda t: (find(t, "commit-message-body") or {}).get("bounds"), "rendered commit body")
     bounds = find(tree, "commit-message-body")["bounds"]
     x, y, width, height = app.window_geometry()
-    logical = find(tree, "root")["bounds"]
-    region = (round(x + bounds["x"] * width / logical["width"]),
-              round(y + bounds["y"] * height / logical["height"]),
-              round(bounds["width"] * width / logical["width"]),
-              min(90, round(bounds["height"] * height / logical["height"])))
+    region = (bounds["x"], bounds["y"], bounds["width"], min(90, bounds["height"]))
     rendered = pyautogui.screenshot(region=region)
     pyautogui.screenshot().save(app.artifacts / f"markdown-{theme}.png")
     assert_copied_text(app, "commit-message-copy", body)

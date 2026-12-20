@@ -10,11 +10,10 @@ def top_border_pixels(app, node_id, accent):
     x, y, width, height = app.window_geometry()
     tree = app.tree()
     bounds = find(tree, node_id)["bounds"]
-    root = (find(tree, "root") or find(tree, "logs-root"))["bounds"]
-    sx, sy = width / root["width"], height / root["height"]
-    left = x + math.floor(bounds["x"] * sx)
-    top = y + math.floor(bounds["y"] * sy)
-    right = x + math.ceil((bounds["x"] + bounds["width"]) * sx)
+    left = math.floor(bounds["x"])
+    top = math.floor(bounds["y"])
+    right = math.ceil(bounds["x"] + bounds["width"])
+    assert x <= left < right <= x + width and y <= top < y + height
     image = pyautogui.screenshot(region=(left, top, right-left, 3)).convert("RGB")
     pixels = image.load()
     return sum(max(abs(pixels[x,y][i]-accent[i]) for i in range(3)) < 16 for x in range(image.width) for y in range(image.height))

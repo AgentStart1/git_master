@@ -20,6 +20,7 @@ def test_theme_switch_keeps_history_filter_and_commit_details(app_factory, isola
     app.click(f"log-commit-{oid}")
     app.wait(lambda t: oid in text(find(t, "commit-details") or {}), "commit details")
     branches = app.tree()["state"]["display_branches"]
+    assert set(branches) == {"main", "feature"}
     for theme in ("light", "dark"):
         app.click(f"theme-{theme}")
         tree = app.wait(lambda t: t["state"]["theme"] == theme, f"{theme} theme")
@@ -38,7 +39,7 @@ def test_theme_preference_survives_restart(app_factory, isolated_git):
     make_repo(root / "project")
     app = app_factory(root)
     app.click("theme-light")
-    preference = app.artifacts / "git-config" / "appearance"
+    preference = app.artifacts / "git-config" / "GitMaster" / "appearance"
     wait_for(lambda: preference.exists() and preference.read_text().strip() == "light", description="saved light theme")
     app.close()
     restarted = app_factory(root)

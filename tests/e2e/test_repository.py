@@ -17,11 +17,11 @@ def test_scan_selection_history_list_canvas_and_commit_details(app_factory, isol
     tree = app.tree()
     for index, name in enumerate(("alpha", "beta", "gamma")):
         assert name in text(find(tree, f"repo-{index}"))
-    assert "●" in text(find(tree, "repo-1"))
-    assert "Branch: dev" in text(find(tree, "repo-2"))
+    assert "有更改" in text(find(tree, "repo-1"))
+    assert "· dev ·" in text(find(tree, "repo-2"))
     app.select(0, alpha)
     app.tab("info")
-    assert "Branch: main" in text(find(app.tree(), "info-content"))
+    assert "当前分支 main" in text(find(app.tree(), "info-content"))
     app.tab("log")
     tree = app.wait(lambda tree: find(tree, "log-list"), "history list")
     for message in ("Base commit", "Add feature A", "Fix bug B"):
@@ -42,7 +42,7 @@ def test_scan_selection_history_list_canvas_and_commit_details(app_factory, isol
     assert "dirty.txt" in text(app.tree())
     app.select(0, alpha)
     app.tab("change")
-    assert "Working tree clean" in text(app.tree())
+    assert "工作区干净" in text(app.tree())
     assert "dirty.txt" not in text(find(app.tree(), "worktree-content"))
 
 
@@ -59,15 +59,15 @@ def test_submodule_placeholders_own_history_and_initialization(app_factory, isol
     app = app_factory(root)
     app.click("repo-0-toggle")
     tree = app.wait(lambda tree: find(tree, "repo-0-submodule-0"), "expanded uninitialized submodule")
-    assert "Not initialized" in text(find(tree, "repo-0-submodule-0"))
+    assert "未初始化" in text(find(tree, "repo-0-submodule-0"))
     app.select(0, delta)
     app.tab("log")
     app.click("log-view-canvas")
     tree = app.wait(lambda tree: find(tree, "commit-canvas"), "parent canvas")
     canvas = find(tree, "commit-canvas")
-    assert len([n for n in canvas["children"] if n["node_type"] == "group"]) == 2
-    assert "Referenced commit not loaded" in text(canvas)
-    assert "(submodule)" in text(canvas) and "HEAD" in text(canvas)
+    assert len([n for n in canvas["children"] if n.get("id","").startswith("canvas-lane-") and n["id"] != "canvas-lane-heads"]) == 2
+    assert "引用的提交尚未加载" in text(canvas)
+    assert "子模块" in text(canvas) and "HEAD" in text(canvas)
     app.select(1, epsilon)
     app.tab("log")
     app.click("log-view-canvas")
@@ -81,18 +81,18 @@ def test_submodule_placeholders_own_history_and_initialization(app_factory, isol
     app.tab("log")
     app.click("log-view-canvas")
     tree = app.wait(lambda tree: find(tree, "commit-canvas"), "submodule-owned canvas")
-    lanes = [n.get("text") for n in find(tree, "commit-canvas")["children"] if n["node_type"] == "group"]
+    lanes = [n.get("text") for n in find(tree, "commit-canvas")["children"] if n.get("id","").startswith("canvas-lane-") and n["id"] != "canvas-lane-heads"]
     assert lanes == ["lib"]
     assert "Add submodule" not in text(find(tree, "commit-canvas"))
     (module / "tracked.txt").write_text("submodule local edit\n", encoding="utf-8")
     app.tab("change")
     app.change(module, "tracked.txt", "stage")
-    app.wait(lambda tree: app.idle(tree) and "Staged" in text(tree), "submodule staging")
+    app.wait(lambda tree: app.idle(tree) and "已暂存" in text(tree), "submodule staging")
     assert git(module, "diff", "--cached", "--name-only").strip() == "tracked.txt"
     assert git(epsilon, "diff", "--cached", "--name-only") == ""
     app.click("repo-0-submodule-0")
     tree = app.wait(lambda tree: find(tree, "submodule-info-content"), "uninitialized details")
-    assert "Status: Not initialized" in text(tree)
+    assert "未初始化" in text(tree)
     app.click("init-submodule-btn")
     app.wait(lambda tree: app.idle(tree) and "Submodule initialized" in text(tree), "submodule initialized")
     app.tab("info")
@@ -134,10 +134,10 @@ def test_branch_switch_and_delete_merged_branch(app_factory, isolated_git):
     app.select(0, repo)
     app.tab("log")
     app.click("log-checkout-feature")
-    app.wait(lambda tree: app.idle(tree) and find(tree, "log-checkout-main"), "checkout feature")
+    app.wait(lambda tree: app.idle(tree) and "· feature ·" in text(find(tree, "repo-0")), "checkout feature")
     assert git(repo, "branch", "--show-current").strip() == "feature"
     app.click("log-checkout-main")
-    app.wait(lambda tree: app.idle(tree) and find(tree, "log-checkout-feature"), "checkout main")
+    app.wait(lambda tree: app.idle(tree) and "· main ·" in text(find(tree, "repo-0")), "checkout main")
     app.click("log-delete-feature")
     app.prompt(True)
     assert git(repo, "rev-parse", "--verify", "feature", check=False).returncode != 0

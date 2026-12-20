@@ -43,7 +43,7 @@ def test_branch_history_expands_past_200_without_moving_canvas(app_factory, isol
     zoomed = app.wait(lambda t: abs(find(t, node_id)["bounds"]["width"] - width) > 2, "zoom painted")
     before = find(zoomed, node_id)["bounds"]
     app.click("log-load-more")
-    expanded = app.wait(lambda t: "All history loaded" in text(find(t, "log-load-more") or {}),
+    expanded = app.wait(lambda t: find(t, "commit-canvas") and not find(t, "log-load-more") and app.idle(t),
                         "exhausted expanded histories")
     assert find(expanded, node_id)["bounds"] == pytest.approx(before, abs=1)
     assert "main history 0" in text(find(expanded, "commit-canvas"))
@@ -79,13 +79,13 @@ def test_canvas_automatically_expands_when_panned_near_history_end(app_factory, 
     app.scroll("commit-canvas", 5)
     for _ in range(100):
         tree = app.tree()
-        if "All history loaded" in text(find(tree, "log-load-more") or {}):
+        if find(tree, "commit-canvas") and not find(tree, "log-load-more") and app.idle(tree):
             break
         bounds = find(tree, "commit-canvas")["bounds"]
         # Start and finish inside the canvas so OS pointer clipping cannot
         # truncate the pan or accidentally interact with another application.
         app.drag("commit-canvas", 0, -bounds["height"] * 0.7, fraction=(0.98, 0.9))
-    complete = app.wait(lambda t: "All history loaded" in text(find(t, "log-load-more") or {}),
+    complete = app.wait(lambda t: find(t, "commit-canvas") and not find(t, "log-load-more") and app.idle(t),
                         "automatic expansion at the canvas frontier")
     assert "History row 0" in text(find(complete, "commit-canvas"))
     assert git(repo, "status", "--porcelain") == ""

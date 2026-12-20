@@ -9,11 +9,20 @@ def test_physical_tail_rounding_and_minimum_visible_height(scale):
     viewport = dict(y=30, height=100 * scale)
     row = dict(y=30 + 80 * scale, height=20 * scale)
     assert tail_inside(viewport, row, scale, 19.2)
+    assert not tail_inside(viewport, dict(y=row["y"], height=21 * scale), scale)
     row["height"] += 1
     assert tail_inside(viewport, row, scale) == (scale == 2)
+    row["height"] += 1
+    assert not tail_inside(viewport, row, scale)
     row.update(y=30, height=19 * scale)
     assert tail_inside(viewport, row, scale)
     assert not tail_inside(viewport, row, scale, 19.2)
+
+
+def test_one_device_pixel_beyond_the_real_clip_is_rejected():
+    viewport = dict(y=331, height=378)
+    assert tail_inside(viewport, dict(y=549, height=160), 1.25)
+    assert not tail_inside(viewport, dict(y=549, height=161), 1.25)
 
 
 @pytest.mark.parametrize("wrong", [

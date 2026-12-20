@@ -2,32 +2,24 @@
 import sys
 import uuid
 import pytest
+from file_lease import hold_open, operation_file
 from test_logs import (setup, open_logs, ready, log_path, row_index,
-                       scroll_up_and_pause, settled_paused_scroll, anchor, assert_same_anchor, end_visible, tail_inside)
+                       scroll_up_and_pause, settled_paused_scroll, anchor, assert_same_anchor, end_visible, tail_visible)
 from test_task_status import screenshot
 
 
 def resize(logs, width, height):
     logs.resize_client(width, height)
-    scale = logs.scale()
     def resized(view):
-        root = logs.control_bounds("logs-window")
+        root, scale = view.window.root, view.scale
         return abs(root["width"] - width * scale) <= 1 and abs(root["height"] - height * scale) <= 1
-    tree = logs.paint(resized, "native client size painted")
+    tree = logs.paint(resized, "native client size painted", keys=("logs-content",))
     viewport = tree.viewport
-    root = logs.control_bounds("logs-window")
+    root = tree.window.root
     for axis, size in (("x", "width"), ("y", "height")):
         assert 0 < viewport[size] <= root[size]
         assert root[axis] <= viewport[axis] <= root[axis] + root[size] - viewport[size] + 1
     return tree
-
-
-def tail_visible(tree):
-    viewport, tail = tree.viewport, tree.end
-    if not viewport or not tail or not tail.get("bounds"):
-        return False
-    a, b = viewport, tail["bounds"]
-    return tail_inside(a, b, tree.scale)
 
 
 def top(tree):
@@ -43,14 +35,11 @@ def top(tree):
 def test_small_downward_scroll_after_pausing_initial_read_does_not_follow(
         app_factory, isolated_git):
     app, _ = setup(app_factory, isolated_git)
-    paths = [path for path in (app.artifacts / "state" / "GitMaster" / "logs").glob("operations-*.log")
-        if f"pid={app.proc.pid} Application started" in path.read_text(encoding="utf-8")]
-    assert len(paths) == 1
+    path = operation_file(app)
     marker = uuid.uuid4().hex
     data = "".join(f"START_{marker}_{i}\n" for i in range(1600))
-    paths[0].write_text(data, encoding="utf-8")
-    from file_lease import hold_open
-    with hold_open(paths[0]) as entered:
+    path.write_text(data, encoding="utf-8")
+    with hold_open(path) as entered:
         logs = open_logs(app)
         entered()
         logs.click("logs-follow")
@@ -64,8 +53,7 @@ def test_small_downward_scroll_after_pausing_initial_read_does_not_follow(
     assert not tail_visible(tree)
     assert not tree.following, "measured-area bottom is not the end of the log"
     # Verify that polling continues while the user is paused.
-    from file_lease import hold_open
-    with hold_open(paths[0]) as entered:
+    with hold_open(path) as entered:
         entered()
     logs.wait(lambda t: not t.following, "still paused")
     tree = settled_paused_scroll(logs, position=top)
@@ -96,7 +84,6 @@ def test_paused_wrapped_row_keeps_reading_fraction_across_width_changes(
         tree = settled_paused_scroll(logs, position=top)
     original = top(tree)
     assert original[2] >= 0.65, "test must start inside a wrapped row"
-    from file_lease import hold_open
     with hold_open(path) as entered:
         entered()
         for width, height in [(1100, 650), (600, 650), (850, 450)]:
@@ -104,7 +91,7 @@ def test_paused_wrapped_row_keeps_reading_fraction_across_width_changes(
             current = top(tree)
             assert not tree.following
             assert current[:2] == original[:2], "resizing must not skip the row being read"
-            assert abs(current[2] - original[2]) <= 19.2 * logs.scale() / current[3] + 0.03
+            assert abs(current[2] - original[2]) <= 19.2 * tree.scale / current[3] + 0.03
             if width == 1100:
                 assert current[3] < original[3], "the original wrapped row must actually reflow"
     screenshot(logs, "paused-wide-wrapped-row.png")
@@ -120,7 +107,6 @@ def test_following_resizes_keep_the_actual_tail_visible_without_new_reads(
     path.write_text("".join(f"line {i}: {'word ' * 80}\n" for i in range(350)) + "word " * 90 + marker + "\n", encoding="utf-8")
     ready(logs, marker)
     logs.paint(tail_visible, "long final entry initially followed")
-    from file_lease import hold_open
     with hold_open(path) as entered:
         entered()
         for width, height in [(650, 500), (1100, 650), (750, 500), (1000, 700)]:
@@ -145,7 +131,6 @@ def test_rapid_wheel_reversals_keep_last_upward_intent_and_buffered_position(
     path.write_text(original, encoding="utf-8")
     ready(logs, f"BURST_{marker}_299")
     logs.paint(tail_visible, "initial burst tail followed")
-    from file_lease import hold_open
     latest = "AFTER_BURST_" + marker
     with hold_open(path) as entered:
         entered()
@@ -188,15 +173,15 @@ def test_tail_in_padding_is_not_reported_as_visible(app_factory, isolated_git):
     logs.paint(tail_visible, "tail initially inside actual viewport")
     logs.click("logs-follow")
     logs.wait(lambda t: not t.following, "explicit pause at bottom")
-    from file_lease import hold_open
     with hold_open(path) as entered:
         entered()
         # Move the clip upward by less than the content padding. Toolbar/header
         # height can change without changing the clipping contract under test.
-        height = logs.control_bounds("logs-window")["height"] / logs.scale() - 14
+        before = logs.paint()
+        height = before.window.root["height"] / before.scale - 14
         tree = resize(logs, 1000, height)
         tail = tree.end["bounds"]
-        outer = logs.control_bounds("logs-content")
+        outer = tree.window.controls["logs-content"]
         viewport = tree.viewport
         bottom = tail["y"] + tail["height"]
         assert viewport["y"] + viewport["height"] < bottom <= outer["y"] + outer["height"], "fixture must place the tail inside padding but outside the clip"

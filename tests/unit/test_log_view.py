@@ -32,7 +32,10 @@ def observer(monkeypatch, samples):
     def check():
         assert not probe.closed, "closed"
     probe.check_window = check
-    probe.logs = SimpleNamespace(scale=lambda: 1)
+    probe.window = 1
+    probe.logs = SimpleNamespace(scale=lambda: 1, proc=SimpleNamespace(pid=6))
+    root = SimpleNamespace(window=1, live_bounds=lambda: (0, 0, 400, 300))
+    monkeypatch.setattr(log_view, "log_root", lambda _: root)
     readings = iter(samples)
 
     def display(_, trace, *, paired):
@@ -256,3 +259,39 @@ def test_atspi_withdrawal_discards_frame_and_reacquires_both_lists(monkeypatch):
     tree = log_view.stable_view(probe, paint=True)
     assert logs.end_visible(tree)
     assert len({id(n) for n in calls}) == 3
+
+
+@pytest.mark.parametrize("change", ["size", "move", "identity", "dpi"])
+def test_root_brackets_paint_even_when_rows_are_unchanged(monkeypatch, change):
+    probe = observer(monkeypatch, [(stamp(1), DISPLAY)] * 2)
+    new = (0, 46, 1375, 812)
+    old = (0, 46, 813, 625) if change == "size" else (8, 46, 1375, 812) if change == "move" else new
+    roots = iter([SimpleNamespace(window=1, live_bounds=lambda: old),
+                  SimpleNamespace(window=2 if change == "identity" else 1, live_bounds=lambda: new)])
+    monkeypatch.setattr(log_view, "log_root", lambda _: next(roots))
+    scales = iter([1 if change == "dpi" else 1.25, 1.25])
+    probe.logs.scale = lambda: next(scales)
+    with pytest.raises(AssertionError if change == "identity" else log_view.InterruptedView,
+                       match="window changed"):
+        log_view.stable_view(probe, paint=True)
+    assert probe.interruptions == 1
+
+
+def test_resize_cannot_pair_old_rows_with_later_root():
+    from test_log_geometry import resize
+    from test_logs import tail_visible
+    old = SimpleNamespace(viewport=dict(x=20, y=438, width=780, height=130),
+                          end=dict(bounds=dict(y=312, height=256)), scale=1.25,
+                          window=SimpleNamespace(root=dict(x=0, y=46, width=813, height=625)))
+    assert tail_visible(old)
+
+    def paint(predicate, *args, **kwargs):
+        assert not predicate(old)
+        return replace_window
+
+    replace_window = SimpleNamespace(viewport=dict(x=20, y=377, width=1300, height=377),
+                                     end=dict(bounds=dict(y=595, height=160)), scale=1.25,
+                                     window=SimpleNamespace(root=dict(x=0, y=46, width=1375, height=812)))
+    logs = SimpleNamespace(resize_client=lambda *_: None, paint=paint, scale=lambda: 1.25,
+                           control_bounds=lambda _: replace_window.window.root)
+    assert not tail_visible(resize(logs, 1100, 650))

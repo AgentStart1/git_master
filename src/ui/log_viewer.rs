@@ -170,7 +170,7 @@ impl LogsWindow {
             }
         }));
     }
-    pub(crate) fn render_logs(&self, cx: &mut Context<'_, Self>) -> AnyElement {
+    fn render_logs(&self, scale: f32, cx: &mut Context<'_, Self>) -> AnyElement {
         let state = &self.viewer.state;
         let refresh = if self.manual_requested {
             "手动刷新已排队"
@@ -387,12 +387,12 @@ impl LogsWindow {
                             cx.stop_propagation();
                         })
                 }));
-            let row = if index + 1 == rows.len() {
-                super::log_geometry::row_bounds(row, tail_bounds.clone()).into_any_element()
+            let measured = if index + 1 == rows.len() {
+                tail_bounds.clone()
             } else {
-                row.into_any_element()
+                Default::default()
             };
-            row.into_any_element()
+            super::log_geometry::list_bounds(row, measured, scale).into_any_element()
         })
         .size_full();
         div()
@@ -591,7 +591,7 @@ impl LogsWindow {
                     .border_color(rgb(theme::palette().border))
                     .bg(rgb(theme::palette().bg_base))
                     .text_color(rgb(color))
-                    .child(
+                    .child(super::log_geometry::list_bounds(
                         div()
                             .id("logs-viewport")
                             .role(Role::ListBox)
@@ -606,7 +606,9 @@ impl LogsWindow {
                             })
                             .size_full()
                             .child(content),
-                    )
+                        Default::default(),
+                        scale,
+                    ))
                     .into_any_element(),
             )
             .child(
@@ -832,7 +834,7 @@ impl Render for LogsWindow {
                             .into_any_element(),
                     ),
             )
-            .child(self.render_logs(cx));
+            .child(self.render_logs(window.scale_factor(), cx));
         self.frame_revision += 1;
         let frame_revision = self.frame_revision;
         let input_revision = self.input_revision;

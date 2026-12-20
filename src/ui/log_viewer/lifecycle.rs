@@ -842,6 +842,10 @@ mod tests {
         });
         w.run_until_parked();
         for (scale, width, height) in [
+            (1., 650., 500.),
+            (1., 1100., 650.),
+            (1.5, 650., 500.),
+            (1.5, 1100., 650.),
             (2., 600., 450.),
             (2., 1100., 450.),
             (2., 750., 450.),
@@ -1053,6 +1057,112 @@ mod tests {
         }
     }
 
+    fn click_log_button(window: &mut gpui::VisualTestContext, id: &'static str) {
+        let center = window.debug_bounds(id).unwrap().center();
+        window.simulate_click(center, Default::default());
+        window.run_until_parked();
+    }
+
+    #[gpui::test]
+    fn paused_queued_errors_preserve_anchor_until_resume(cx: &mut TestAppContext) {
+        use gpui::{ScrollDelta, ScrollEvent, point, px, size};
+        let parent = cx.new(|_| GitMasterApp::new());
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("today");
+        let body = (0..100)
+            .map(|i| format!("original {i}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        std::fs::write(&path, &body).unwrap();
+        let (logs, w) = cx.add_window_view(|window, cx| {
+            let mut v = LogsWindow::new(
+                window.window_handle().window_id(),
+                parent.downgrade(),
+                1,
+                cx,
+            );
+            v.selected_file = Some(path.clone());
+            v.start_polling(cx);
+            v
+        });
+        w.simulate_resize(size(px(800.), px(650.)));
+        w.run_until_parked();
+        let center = logs.read_with(w, |v, _| v.scroll.viewport_bounds().center());
+        w.simulate_event(ScrollEvent {
+            position: center,
+            delta: ScrollDelta::Pixels(point(px(0.), px(180.))),
+            ..Default::default()
+        });
+        w.run_until_parked();
+        let anchor = |v: &LogsWindow| {
+            assert!(!v.viewer.following);
+            assert_eq!(v.viewer.state.display_text(), body);
+            let top = v.scroll.logical_scroll_top();
+            assert!(top.item_ix > 0);
+            (
+                top.item_ix,
+                top.offset_in_item,
+                v.scroll.bounds_for_item(top.item_ix).unwrap(),
+                v.rows[top.item_ix].clone(),
+            )
+        };
+        let (b, original, auto) = logs.update(w, |v, _| (v.completed_reads, anchor(v), hold(v)));
+        std::fs::remove_file(&path).unwrap();
+        std::fs::create_dir(&path).unwrap();
+        second(w);
+        let manual = logs.update(w, |v, _| {
+            assert!(v.reading && !v.reading_manually && !v.manual_requested);
+            assert_eq!(v.completed_reads, b);
+            hold(v)
+        });
+        click_log_button(w, "logs-refresh");
+        logs.read_with(w, |v, _| {
+            assert!(v.reading && !v.reading_manually && v.manual_requested);
+            assert_eq!(anchor(v), original);
+        });
+        let recovery = "recovered first\nrecovered last";
+        for (release, n, kind) in [(auto, b + 1, "自动读取 "), (manual, b + 2, "手动刷新 ")]
+        {
+            if n == b + 2 {
+                // A later successful read must not mask either captured error.
+                std::fs::remove_dir(&path).unwrap();
+                std::fs::write(&path, recovery).unwrap();
+            }
+            release.send(()).unwrap();
+            w.run_until_parked();
+            logs.read_with(w, |v, _| {
+                assert_eq!((v.completed_reads, v.revision), (n, b + 2));
+                assert_eq!(v.reading, n == b + 1);
+                assert!(!v.manual_requested && v.reading_manually && v.delivery.is_none());
+                let stamp = v.last_refresh.as_ref().unwrap();
+                assert!(stamp.starts_with(kind) && stamp.ends_with(&format!("第 {n} 次")));
+                assert!(
+                    v.viewer
+                        .refresh_error
+                        .as_ref()
+                        .unwrap()
+                        .contains("Cannot read")
+                );
+                assert!(v.viewer.pending.is_none());
+                assert_eq!(anchor(v), original);
+            });
+        }
+        second(w);
+        logs.read_with(w, |v, _| {
+            assert_eq!((v.completed_reads, v.revision), (b + 3, b + 3));
+            assert!(v.last_refresh.as_ref().unwrap().starts_with("自动读取 "));
+            assert!(v.viewer.refresh_error.is_none());
+            assert_eq!(v.viewer.pending.as_ref().unwrap().text, recovery);
+            assert_eq!(anchor(v), original);
+        });
+        click_log_button(w, "logs-follow");
+        logs.read_with(w, |v, _| {
+            assert_eq!((v.completed_reads, v.revision), (b + 3, b + 3));
+            assert!(v.viewer.following && v.viewer.pending.is_none());
+            assert_eq!(v.viewer.state.display_text(), recovery);
+        });
+    }
+
     #[gpui::test]
     fn paused_manual_error_cannot_be_replaced_by_auto(cx: &mut TestAppContext) {
         let directory = tempfile::tempdir().unwrap();
@@ -1069,23 +1179,18 @@ mod tests {
             v
         });
         window.simulate_accessibility_activation();
-        let click = |window: &mut gpui::VisualTestContext, id| {
-            let center = window.debug_bounds(id).unwrap().center();
-            window.simulate_click(center, Default::default());
-            window.run_until_parked();
-        };
         let auto = |window: &mut gpui::VisualTestContext| {
             logs.update(window, |v, cx| v.refresh(false, cx));
             window.run_until_parked();
         };
         std::fs::write(&path, "first").unwrap();
         auto(window);
-        click(window, "logs-follow");
+        click_log_button(window, "logs-follow");
         std::fs::remove_file(&path).unwrap();
         std::fs::create_dir(&path).unwrap();
         for (n, kind) in [(2, "自动读取"), (3, "手动刷新"), (4, "自动读取")] {
             if n == 3 {
-                click(window, "logs-refresh");
+                click_log_button(window, "logs-refresh");
             } else {
                 auto(window);
             }
@@ -1114,7 +1219,7 @@ mod tests {
             assert_eq!(view.viewer.state.display_text(), "first");
             assert_eq!(view.viewer.pending.as_ref().unwrap().text, "recovered");
         });
-        click(window, "logs-follow");
+        click_log_button(window, "logs-follow");
         logs.read_with(window, |view, _| {
             assert!(view.viewer.following && view.viewer.pending.is_none());
             assert_eq!(view.viewer.state.display_text(), "recovered");

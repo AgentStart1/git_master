@@ -43,7 +43,7 @@ class LogWindow(App):
                       refresh=view.refresh if view.completed else "incomplete", error=bool(view.refresh_error),
                       stamps=self.probe.last_trace, size=len(body), sha256=hashlib.sha256(body).hexdigest())
         if view.viewport:
-            record.update(scale=view.scale, clip_y=view.viewport["y"], clip_height=view.viewport["height"])
+            record.update(root=view.window.root, scale=view.scale, clip_y=view.viewport["y"], clip_height=view.viewport["height"])
             if view.end:
                 rect = view.end["bounds"]
                 record.update(end_y=rect["y"], end_height=rect["height"])
@@ -107,6 +107,15 @@ def setup(app_factory, isolated_git, **options):
     return app, repo
 
 
+def manual_result(logs, baseline, path, *, error=False, truncated=False):
+    logs.click("logs-refresh")
+    read = logs.probe.expect("手动刷新", newer_than=baseline, number=baseline + 1,
+                             error=error, pending=False, full=True)
+    assert Path(read["path"]).resolve() == path
+    assert read["truncated"] == truncated
+    return read["text"]
+
+
 @pytest.mark.p1
 def test_application_logs_entry_refresh_copy_and_return(app_factory, isolated_git):
     app, repo = setup(app_factory, isolated_git)
@@ -121,11 +130,14 @@ def test_application_logs_entry_refresh_copy_and_return(app_factory, isolated_gi
     app.click("open-logs-btn")
     logs.window_geometry()  # Exactly one independently titled log window must exist.
     path = log_path(app, tree)
+    baseline = logs.probe.fresh_auto(error=False)
     marker = "LOG_REFRESH_AND_COPY_" + uuid.uuid4().hex
     with path.open("a", encoding="utf-8") as log:
         log.write(marker + "\n")
-    logs.click("logs-refresh")
+    clicked = manual_result(logs, baseline, path)
+    assert marker in clicked
     tree = ready(logs, marker)
+    assert tree.data.body == clicked
     assert_copied_text(logs, "logs-copy", tree.data.body)
     screenshot(logs, "application-logs.png")
     logs.click("logs-close")
@@ -142,10 +154,13 @@ def test_large_logs_are_bounded_and_really_scroll(app_factory, isolated_git):
     logs = open_logs(app)
     tree = ready(logs, "Application started")
     path = log_path(app, tree)
+    baseline = logs.probe.fresh_auto(error=False)
     marker = "FINAL_LOG_ENTRY_" + uuid.uuid4().hex
     path.write_text("".join(f"ENTRY {i}: synthetic log content for scrolling\n" for i in range(12000)) + marker + "\n", encoding="utf-8")
-    logs.click("logs-refresh")
+    clicked = manual_result(logs, baseline, path, truncated=True)
+    assert marker in clicked
     tree = ready(logs, marker)
+    assert tree.data.body == clicked
     content = tree.data.body
     assert len(content.encode("utf-8")) <= 256 * 1024
     assert len(content.splitlines()) <= 2000
@@ -195,7 +210,7 @@ def settled_paused_scroll(logs, *, position=anchor):
                 or not (tree.anchor if position is anchor else tree.top)):
             candidate = since = None
             return False
-        current = (logs.probe.interruptions, tree.data.path, tree.pending,
+        current = (logs.probe.interruptions, tree.window, tree.viewport, tree.data.path, tree.pending,
                    tree.refresh_error, tree.data.truncated, tree.data.body,
                    position(tree))
         ticks = time.monotonic()
@@ -213,12 +228,14 @@ def tail_inside(viewport, row, scale, minimum=0):
     return row["height"] > 0 and 0 < bottom and minimum <= bottom <= viewport["height"] / scale + 0.5
 
 
-def end_visible(tree):
-    panel, last = tree.viewport, tree.end
-    if not panel or not last or not last.get("bounds"):
+def tail_visible(tree, minimum=0):
+    if not tree.viewport or not tree.end or not tree.end.get("bounds"):
         return False
-    a, b = panel, last["bounds"]
-    return tail_inside(a, b, tree.scale, 19.2)
+    return tail_inside(tree.viewport, tree.end["bounds"], tree.scale, minimum)
+
+
+def end_visible(tree):
+    return tail_visible(tree, minimum=19.2)
 
 
 @pytest.mark.p1
@@ -227,28 +244,33 @@ def test_missing_logs_and_read_error_can_refresh_and_recover(app_factory, isolat
     logs = open_logs(app)
     tree = ready(logs, "Application started")
     path = log_path(app, tree)
+    baseline = logs.probe.fresh_auto(error=False)
     path.unlink()
-    logs.click("logs-refresh")
-    tree = ready(logs, "No logs recorded today.")
+    empty = "No logs recorded today."
+    assert manual_result(logs, baseline, path) == empty
+    tree = ready(logs, empty)
     assert not tree.data.copy_enabled
+    baseline = logs.probe.fresh_auto(error=False)
     path.mkdir()
     try:
-        logs.click("logs-refresh")
+        assert manual_result(logs, baseline, path, error=True) == empty
         tree = logs.wait(lambda t: t.refresh_error is not None, "read error shown")
         assert "Cannot read" in tree.data.status
         assert tree.data.body == "No logs recorded today."
         assert logs.control_bounds("logs-close")
         assert not tree.data.copy_enabled
         screenshot(logs, "application-logs-read-error.png")
+        baseline = logs.probe.fresh_auto(error=True)
     finally:
         path.rmdir()
     path.write_text("RECOVERED_LOG_MARKER\n", encoding="utf-8")
-    logs.click("logs-refresh")
-    ready(logs, "RECOVERED_LOG_MARKER")
+    assert manual_result(logs, baseline, path) == "RECOVERED_LOG_MARKER"
+    tree = ready(logs, "RECOVERED_LOG_MARKER")
+    assert tree.refresh_error is None and tree.data.copy_enabled
 
 
 @pytest.mark.p1
-def test_closing_loading_logs_does_not_reopen_on_completion(app_factory, isolated_git, monkeypatch):
+def test_closing_loading_logs_does_not_reopen_on_completion(app_factory, isolated_git):
     from file_lease import hold_open, operation_file
     app, repo = setup(app_factory, isolated_git)
     with hold_open(operation_file(app)) as entered:
@@ -339,7 +361,7 @@ def test_paused_logs_keep_position_when_bounded_tail_rolls(app_factory, isolated
 
 
 @pytest.mark.p1
-def test_auto_refresh_failure_retains_content_and_recovers(app_factory, isolated_git, monkeypatch):
+def test_auto_refresh_failure_retains_content_and_recovers(app_factory, isolated_git):
     app, _ = setup(app_factory, isolated_git)
     logs = open_logs(app)
     tree = ready(logs, "Application started")
@@ -348,10 +370,11 @@ def test_auto_refresh_failure_retains_content_and_recovers(app_factory, isolated
     path.unlink()
     path.mkdir()
     try:
-        tree = logs.wait(lambda t: t.refresh_error is not None, "automatic read error surfaced")
+        tree = logs.paint(lambda t: t.refresh_error is not None, "automatic read error surfaced",
+                          keys=("logs-status",))
         assert tree.data.body == original
         assert "Cannot read" in tree.data.status
-        assert 0 < logs.control_bounds("logs-status")["height"] <= 24 * logs.scale()
+        assert 0 < tree.window.controls["logs-status"]["height"] <= 24 * tree.scale
     finally:
         path.rmdir()
     marker = "AUTO_RECOVERED_" + uuid.uuid4().hex
@@ -381,7 +404,7 @@ def test_paused_read_errors_preserve_content_and_viewport(app_factory, isolated_
         path.rename(backup)
         path.mkdir()
         tree = logs.paint(lambda t: t.refresh_error and
-                         t.refresh.startswith("自动读取 "), "automatic read failed")
+                         t.refresh.startswith("自动读取 "), "automatic read failed", keys=("logs-status",))
         if mode != "automatic":
             baseline = probe.fresh_auto(error=True)
             logs.click("logs-refresh")
@@ -395,14 +418,14 @@ def test_paused_read_errors_preserve_content_and_viewport(app_factory, isolated_
                 probe.expect("手动刷新", number=baseline + 1, newer_than=baseline, error=True)
                 if mode == "late-tree":
                     probe.expect("自动读取", number=baseline + 2, newer_than=baseline + 1, error=True)
-            tree = completed_view(logs, baseline + (1 if mode == "manual" else 2))
+            tree = completed_view(logs, baseline + (1 if mode == "manual" else 2), keys=("logs-status",))
             assert tree.refresh_error
             assert log_path(app, tree) == path
         screenshot(logs, f"paused-{mode}-read-error.png")
         assert tree.data.body == original, "read errors must retain the paused snapshot"
         assert_same_anchor(tree, original_anchor)
         assert not tree.following
-        assert logs.control_bounds("logs-status")["height"] <= 24 * logs.scale()
+        assert tree.window.controls["logs-status"]["height"] <= 24 * tree.scale
     finally:
         if path.is_dir():
             path.rmdir()
@@ -425,9 +448,9 @@ def test_paused_read_errors_preserve_content_and_viewport(app_factory, isolated_
     logs.paint(end_visible, "recovered pending logs followed")
 
 
-def completed_view(logs, minimum, *, paint=True):
+def completed_view(logs, minimum, *, paint=True, keys=()):
     observe = logs.paint if paint else logs.wait
-    tree = observe(lambda t: t.completed, "stable completed log view")
+    tree = observe(lambda t: t.completed, "stable completed log view", keys=keys)
     assert revision(tree.refresh)[1] >= minimum, "stale full log view"
     return tree
 

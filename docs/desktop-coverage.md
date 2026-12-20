@@ -37,22 +37,22 @@
 | `history_loading / canvas_automatically_expands_when_panned_near_history_end` | — | 平移自动加载 | `cancellation_and_duplicate_requests_cannot_publish_over_a_new_load` | 实际平移、触边和绘制 |
 | `log_geometry / small_downward_scroll_after_pausing_initial_read_does_not_follow` | — | 初始暂停 | `paused_frames_survive_polling_reflow_and_reversed_scroll` | 真实滚轮和顶部几何 |
 | `log_geometry / paused_wrapped_row_keeps_reading_fraction_across_width_changes` | — | 换行锚点 | `paused_frames_survive_polling_reflow_and_reversed_scroll` | 跨宽度重排、行高与位置 |
-| `log_geometry / following_resizes_keep_the_actual_tail_visible_without_new_reads` | — | 尾部跟随 | `paused_frames_survive_polling_reflow_and_reversed_scroll` | 真实窗口大小与绘制裁剪 |
+| `log_geometry / following_resizes_keep_the_actual_tail_visible_without_new_reads` | — | 尾部跟随 | `paused_frames_survive_polling_reflow_and_reversed_scroll`、`list_projection_preserves_device_edges_and_fractional_positions` | 原生窗身份、根矩形、DPI 及行与视口同次夹读，真实窗口大小和末行裁剪 |
 | `log_geometry / rapid_wheel_reversals_keep_last_upward_intent_and_buffered_position` | — | 滚轮反转 | `paused_frames_survive_polling_reflow_and_reversed_scroll` | 连续滚轮输入、缓冲与屏幕位置 |
 | `log_geometry / tail_in_padding_is_not_reported_as_visible` | — | 内边距 | `test_physical_tail_rounding_and_minimum_visible_height` | 裁剪区域和尾行像素边界 |
 | `log_rotation / rotation_replaces_the_tail_and_preserves_follow_mode` | following / paused × rename、copy-truncate、Linux new-year 或 Windows atomic-replace | 轮转与暂停 | `rotation_first_frame_and_resume` | 实际文件替换、滚轮锚点、末行、Linux 进程时钟 |
 | `log_rotation / missing_daily_file_then_automatic_writer_recovers` | Linux new-year / Windows archive | 缺失文件与写入 | `daily_path_switches_at_local_midnight_across_year_and_leap_day`、`missing_is_empty_but_invalid_path_is_an_error` | 系统禁用态、实际日志写入和日期环境 |
-| `log_rotation / oversized_final_entry_remains_readable_and_followed` | unicode、ascii | 大尾行 | `interrupted_log_frames` | 长文本的系统属性和真实按钮、尾部布局 |
+| `log_rotation / oversized_final_entry_remains_readable_and_followed` | unicode、ascii | 大尾行 | `interrupted_log_frames` 覆盖 Unicode 超长行及多行上限 | ASCII 和 Unicode 均验系统全文、真实按钮、尾部布局 |
 | `log_rotation / late_observer_cannot_accept_recovery_as_first_read` | — | 迟读不能替代错误 | `real_reads_coalesce_and_preserve_the_first_rotation_result` | 系统首读错误和迟读拒绝 |
 | `log_rotation / native_bounded_tail` | unicode、rows | 跨轮中断 | `interrupted_log_frames`、`test_interrupted_enumeration_cannot_mix_old_notice_with_new_text` | 系统正文、截断和同窗稳定视图 |
-| `logs / application_logs_entry_refresh_copy_and_return` | — | 日志双窗 | `logs_accesskit_tree` | 独立窗口、实鼠、系统复制和返回 |
-| `logs / large_logs_are_bounded_and_really_scroll` | — | 大日志滚动 | `interrupted_log_frames` | 真实滚动、虚拟化和末行 |
-| `logs / missing_logs_and_read_error_can_refresh_and_recover` | — | 缺失及恢复 | `missing_is_empty_but_invalid_path_is_an_error` | 实鼠刷新、禁用及恢复 |
+| `logs / application_logs_entry_refresh_copy_and_return` | — | 日志双窗 | `logs_accesskit_tree` | 独立窗口、实鼠手动 N+1 全文、系统复制和返回 |
+| `logs / large_logs_are_bounded_and_really_scroll` | — | 大日志滚动 | `interrupted_log_frames` | 手动 N+1 截断与全文、真实滚动、虚拟化和末行 |
+| `logs / missing_logs_and_read_error_can_refresh_and_recover` | — | 缺失及恢复 | `missing_is_empty_but_invalid_path_is_an_error` | 缺失、读错、恢复各锁定实鼠手动 N+1，核对路径、正文、禁用及恢复 |
 | `logs / closing_loading_logs_does_not_reopen_on_completion` | — | 加载时关闭 | `close_cancels_read_and_polling_even_if_a_frame_retains_the_view` | 系统窗口生命周期 |
 | `logs / logs_auto_refresh_follow_pause_and_resume` | — | 跟随及恢复 | `follow_input` | 滚轮与实际尾部位置 |
 | `logs / paused_logs_keep_position_when_bounded_tail_rolls` | — | 有界尾部滚动 | `rotation_first_frame_and_resume` | 真实锚点和恢复 |
 | `logs / auto_refresh_failure_retains_content_and_recovers` | — | 自动读错 | `automatic_failure_keeps_last_good_content_and_recovers` | 错误行布局 |
-| `logs / paused_read_errors_preserve_content_and_viewport` | automatic、manual、late-status、late-tree | 暂停错误、手动和迟读 | `busy_timer_merges_three_requests_and_preserves_both_results`、`paused_manual_error_cannot_be_replaced_by_auto` | 系统实鼠和事件、错误行、锚点及继续跟随 |
+| `logs / paused_read_errors_preserve_content_and_viewport` | automatic、manual、late-status、late-tree | 暂停错误、手动和迟读 | `busy_timer_merges_three_requests_and_preserves_both_results`、`paused_manual_error_cannot_be_replaced_by_auto`、`paused_queued_errors_preserve_anchor_until_resume`（先暂停再排队，连续两错到恢复） | 系统实鼠和事件、错误行、锚点及继续跟随 |
 | `logs / closing_during_blocked_open_keeps_reopened_window_stable` | — | 重开隔离 | `close_discards_captured_result_after_reopen`、`closing_before_handoff_cannot_replace_a_reopened_gpui_window` | 真实窗口身份与文件租约 |
 | `logs / queued_manual_refresh_is_serial_and_inflight_result_obeys_pause` | — | 手动排队 | `busy_timer_merges_three_requests_and_preserves_both_results`、`real_reads_coalesce_and_preserve_the_first_rotation_result` | 系统租约、实鼠排队、可访问缓冲和真实锚点 |
 | `logs_titlebar / logs_titlebar_blank_area_moves_window_and_preserves_controls` | 8、24 | 标题栏拖动 | — | Windows 非客户区拖动及实鼠刷新 N+1 |

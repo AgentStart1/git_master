@@ -213,12 +213,30 @@ def verify_rows(frame, lines):
                 raise InterruptedView("inconsistent last row")
 
 
+@dataclass(frozen=True)
+class WindowSample:
+    identity: object
+    root: dict
+    scale: float
+    controls: dict
+
+
+def window_sample(probe, keys):
+    root = log_root(probe.logs.proc.pid)
+    if root is None:
+        raise InterruptedView("missing log root")
+    assert root.window == probe.window, "live log window changed"
+    rects = {key: probe.logs.control_bounds(key) for key in keys}
+    return WindowSample(root.window, bounds(root), probe.logs.scale(), rects)
+
+
 @dataclass
 class View:
     data: Display
     refresh: str
     completed: bool
     scale: float
+    window: WindowSample | None = None
     viewport: dict | None = None
     anchor: dict | None = None
     top: dict | None = None
@@ -259,13 +277,15 @@ class View:
                 self.anchor = row
 
 
-def stable_view(probe, *, marker=None, published=False, settling=False, paint=False):
+def stable_view(probe, *, marker=None, published=False, settling=False, paint=False, keys=()):
     """Accept a later completed poll only if both independently read displays agree."""
     started = time.perf_counter()
     trace = []
     stage = "before"
     probe.check_window()
     try:
+        if paint:
+            window = probe.call(stage, "window", lambda: window_sample(probe, keys))
         first, before = probe.call(stage, "display", lambda: display(probe, trace, paired=settling))
         if marker is not None:
             if published and revision(first):
@@ -293,7 +313,9 @@ def stable_view(probe, *, marker=None, published=False, settling=False, paint=Fa
             raise InterruptedView("display changed around geometry")
         stage = "rows"
         probe.check_window()
-        view = View(after, last, not settling and bool(revision(last)), probe.logs.scale())
+        if probe.call(stage, "window", lambda: window_sample(probe, keys)) != window:
+            raise InterruptedView("window changed during measurement")
+        view = View(after, last, not settling and bool(revision(last)), window.scale, window)
         view.measure(frame, lines)
         return view
     except Exception as error:

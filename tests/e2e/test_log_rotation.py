@@ -219,11 +219,12 @@ def test_oversized_final_entry_remains_readable_and_followed(
     assert tree.data.truncated
     assert tree.following
     assert tree.data.copy_enabled
-    root = logs.control_bounds("logs-window")
-    for identifier in ("logs-follow", "logs-refresh", "logs-copy", "logs-close", "logs-content"):
-        bounds = logs.control_bounds(identifier)
+    keys = ("logs-follow", "logs-refresh", "logs-copy", "logs-close", "logs-content")
+    painted = logs.paint(end_visible, "oversized final entry followed", keys=keys)
+    assert painted.data == tree.data
+    root = painted.window.root
+    for identifier, bounds in painted.window.controls.items():
         assert root["y"] <= bounds["y"] < bounds["y"] + bounds["height"] <= root["y"] + root["height"], identifier
-    logs.paint(end_visible, "oversized final entry followed")
     screenshot(logs, "oversized-final-entry.png")
 
 

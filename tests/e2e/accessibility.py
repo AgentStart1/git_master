@@ -12,6 +12,7 @@ class Control:
     focused: bool
     native: object
     parent: object = None
+    window: object = None
 
     @property
     def enabled(self):
@@ -44,7 +45,7 @@ class Control:
             raise AssertionError(f"No activation action on {self.name}")
 
 
-def controls(pid, title):
+def controls(pid, title, *, status_only=False):
     if sys.platform == "win32":
         from pywinauto import Desktop
         from comtypes import COMError
@@ -53,15 +54,20 @@ def controls(pid, title):
             for window in windows:
                 if window.window_text() != title:
                     continue
+                identity = None
+                if title != "Git Master":
+                    identity = (window.handle, tuple(window.element_info.element.GetRuntimeId()))
                 stack = [(item, None) for item in reversed(window.children())]
                 while stack:
                     item, parent = stack.pop()
                     stack.extend((child, item) for child in reversed(item.children()))
                     info = item.element_info
+                    if status_only and info.automation_id != "logs-status":
+                        continue
                     rect = info.rectangle
                     yield Control(info.control_type, info.name,
                                   (rect.left, rect.top, rect.width(), rect.height()),
-                                  bool(info.element.CurrentHasKeyboardFocus), item, parent)
+                                  bool(info.element.CurrentHasKeyboardFocus), item, parent, identity)
         except COMError as error:
             raise OSError("UIA element changed while reading") from error
     else:
@@ -80,12 +86,14 @@ def controls(pid, title):
                         if item is None or item.getState().contains(pyatspi.STATE_DEFUNCT):
                             continue
                         stack.extend((child, item) for child in reversed(list(item)))
+                        if status_only and item.get_accessible_id() != "logs-status":
+                            continue
                         if "Component" not in item.get_interfaces():
                             continue
                         rect = item.queryComponent().getExtents(pyatspi.DESKTOP_COORDS)
                         yield Control(item.getRoleName(), item.name,
                                       (rect.x, rect.y, rect.width, rect.height),
-                                      item.getState().contains(pyatspi.STATE_FOCUSED), item, parent)
+                                      item.getState().contains(pyatspi.STATE_FOCUSED), item, parent, window)
         except GLib.Error as error:
             raise OSError("AT-SPI element changed while reading") from error
 
@@ -117,22 +125,64 @@ def snapshot(pid, title):
     return _snapshot(pid, title)
 
 
+def _description(native):
+    if sys.platform == "win32":
+        element = native.element_info.element
+        return element.CurrentHelpText or element.GetCurrentPropertyValue(30159) or ""
+    return native.description or ""
+
+
+def _log_stamp(pid, title):
+    status = next(controls(pid, title, status_only=True), None)
+    if status is None:
+        return None
+    return status.window, _description(status.native)
+
+
 def _snapshot(pid, title):
+    if title == "Git Master":
+        return _read_tree(pid, title)
+
+    # The provider enumerates children before reading their live properties.
+    # Bracket the entire enumeration, including the optional truncation notice.
+    window = None
+    for attempt in range(3):
+        before = _log_stamp(pid, title)
+        if before is None:
+            return None
+        if window is None:
+            window = before[0]
+        assert before[0] == window, "log window changed between attempts"
+        tree = _read_tree(pid, title, window)
+        after = _log_stamp(pid, title)
+        if after is None:
+            return None
+        assert after[0] == window, "log window changed during collection"
+        if tree is None:
+            return None
+        if before[1] == tree["state"]["refresh"] == after[1]:
+            tree["state"]["retries"] = attempt
+            return tree
+    raise AssertionError("log refresh crossed three consecutive collections")
+
+
+def _read_tree(pid, title, window_id=None):
     is_main = title == "Git Master"
     state = {"path": None} if is_main else {}
     root = {"id": "root" if is_main else "logs-root", "children": [], "state": state}
     by_id = {}
     containers = {}
     for control in controls(pid, title):
+        if not is_main:
+            assert control.window == window_id, "mixed log windows"
         native = control.native
+        description = _description(native)
         if sys.platform == "win32":
             info = native.element_info
             key = info.automation_id or ""
-            description = info.element.CurrentHelpText or info.element.GetCurrentPropertyValue(30159) or ""
             selected = info.element.GetCurrentPropertyValue(30079) is True
         else:
             key = native.get_accessible_id() or ""
-            description = native.description or ""
             import pyatspi
             selected = native.getState().contains(pyatspi.STATE_SELECTED)
         x, y, width, height = control.bounds
@@ -201,6 +251,10 @@ def _snapshot(pid, title):
         return None
     if is_main and "status-message" not in by_id:
         return None
+    if not is_main:
+        assert "logs-status" in by_id, "missing log refresh status"
+        state["refresh"] = by_id["logs-status"]["description"]
+        state["completed"] = bool(re.fullmatch(r"(?:自动读取|手动刷新) [0-9:.]+ · 第 [0-9]+ 次", state["refresh"]))
     if not is_main and "logs-content" in by_id:
         panel = by_id["logs-content"]
         viewport = by_id.get("logs-viewport", {}).get("bounds")
@@ -226,7 +280,7 @@ def _snapshot(pid, title):
             root["children"].append(dict(by_id["logs-status"], id="logs-refresh-error"))
         path = by_id.get("logs-select", {}).get("description") or None
         root["children"].append({"id": "logs-panel", "state": {
-            "refresh": by_id.get("logs-status", {}).get("description", ""),
+            "refresh": state["refresh"], "completed": state["completed"],
             "display_rows": sum(max(1, (len(line) + 511) // 512) for line in panel["text"].split("\n")),
             "painted_rows": len(rows),
             "pending": by_id.get("logs-viewport", {}).get("description") == "有待显示的更新",

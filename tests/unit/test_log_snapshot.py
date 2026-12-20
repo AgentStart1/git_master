@@ -1,0 +1,40 @@
+"""Only a refresh boundary permits another log collection."""
+import pytest
+import accessibility
+
+
+def collect(monkeypatch, stamps, trees):
+    probes = iter(stamps)
+    reads = iter(trees)
+    monkeypatch.setattr(accessibility, "_log_stamp", lambda *_: next(probes))
+    monkeypatch.setattr(accessibility, "_read_tree", lambda *_: next(reads))
+    return accessibility._snapshot(1, "Git Master · 操作日志")
+
+
+def test_stable_error_without_notice_is_not_retried(monkeypatch):
+    stamp = "自动读取 00:00:01.000 · 第 2 次"
+    tree = {"state": {"refresh": stamp}, "children": [{"id": "logs-refresh-error"}]}
+    assert collect(monkeypatch, [(1, stamp)] * 2, [tree]) is tree
+    assert tree["state"]["retries"] == 0
+
+
+def test_same_stamp_on_different_window_is_rejected(monkeypatch):
+    with pytest.raises(AssertionError, match="window changed"):
+        collect(monkeypatch, [(1, "same"), (2, "same")], [{"state": {"refresh": "same"}}])
+
+
+def test_no_switch_to_new_window_on_retry(monkeypatch):
+    with pytest.raises(AssertionError, match="window changed"):
+        collect(monkeypatch, [(1, "a"), (1, "b"), (2, "b")], [{"state": {"refresh": "a"}}])
+
+
+def test_inflight_status_cannot_be_combined_with_completed_stamp(monkeypatch):
+    done = "自动读取 00:00:01.000 · 第 2 次"
+    trees = [{"state": {"refresh": stamp}} for stamp in ("正在自动读取", done)]
+    assert collect(monkeypatch, [(1, done)] * 4, trees) is trees[1]
+    assert trees[1]["state"]["retries"] == 1
+
+
+def test_continuous_changes_fail_within_three_attempts(monkeypatch):
+    with pytest.raises(AssertionError, match="three consecutive"):
+        collect(monkeypatch, [(1, "a"), (1, "b")] * 3, [{"state": {"refresh": "a"}}] * 3)

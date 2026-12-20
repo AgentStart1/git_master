@@ -1,6 +1,8 @@
 """Open real application logs through desktop controls and verify bounded feedback."""
 from pathlib import Path
 import copy
+import hashlib
+import json
 import uuid
 import sys
 import pytest
@@ -17,6 +19,18 @@ def open_logs(app):
     logs.window_title = "Git Master · 操作日志"
     def tree():
         value = snapshot(app.proc.pid, "Git Master · 操作日志")
+        # Capture the observation handed to the assertion, not a later failure-time read.
+        if value and find(value, "logs-panel"):
+            state = log_state(value)
+            body = find(value, "logs-content")["text"].encode()
+            record = {key: state[key] for key in ("completed", "truncated", "pending",
+                                                  "following", "display_rows", "painted_rows")}
+            record.update(refresh=state["refresh"] if state["completed"] else "incomplete",
+                          error=bool(state["refresh_error"]),
+                          retries=value["state"]["retries"], size=len(body),
+                          sha256=hashlib.sha256(body).hexdigest())
+            with (logs.artifacts / "log-observations.jsonl").open("a", encoding="utf-8") as output:
+                print(json.dumps(record, ensure_ascii=False), file=output)
         logs.last_tree = value
         return value
     logs.tree = tree
@@ -415,6 +429,7 @@ def test_closing_during_blocked_open_keeps_reopened_window_stable(app_factory, i
 
 @pytest.mark.p1
 def test_queued_manual_refresh_is_serial_and_inflight_result_obeys_pause(app_factory, isolated_git):
+    import time
     from contextlib import ExitStack
     from file_lease import hold_open
     app, logs, path, replacement, switch = redirected_logs(app_factory, isolated_git)
@@ -425,6 +440,7 @@ def test_queued_manual_refresh_is_serial_and_inflight_result_obeys_pause(app_fac
     with ExitStack() as stack:
         with hold_open(path) as entered:
             entered()
+            automatic_open = time.monotonic()
             logs.wait(lambda t: log_state(t)["refresh"] == "正在自动读取", "automatic read held")
             switch()
             next_open = stack.enter_context(hold_open(replacement))
@@ -445,7 +461,10 @@ def test_queued_manual_refresh_is_serial_and_inflight_result_obeys_pause(app_fac
             switch(third)
             tree = scroll_up_and_pause(logs, 20)
             original_anchor = anchor(tree)
-            assert not overlap.requested(0), "third read overlapped queued manual refresh"
+            # The one-second poll continues while both reads are held. Release
+            # just after a tick so a full native snapshot fits before the next.
+            phase = (time.monotonic() - automatic_open) % 1.0
+            assert not overlap.requested((0.25 - phase) % 1.0), "third read overlapped queued manual refresh"
             assert log_state(tree)["refresh"] == "正在手动刷新"
             switch()
     tree = logs.wait(lambda t: log_state(t)["refresh"].startswith("手动刷新 ") and log_state(t)["pending"],

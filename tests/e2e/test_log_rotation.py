@@ -26,7 +26,7 @@ def baseline_refresh(logs):
     stamp = log_state(logs.tree())["refresh"]
     def fresh(tree):
         state = log_state(tree)
-        return (state["refresh"].startswith("自动读取 ") and
+        return (state["completed"] and state["refresh"].startswith("自动读取 ") and
                 state["refresh"] != stamp and not state["refresh_error"])
     return log_state(logs.wait(fresh, "completed automatic baseline"))["refresh"]
 
@@ -44,9 +44,9 @@ def next_result(logs, before, timeout=5):
         tree = logs.tree()
         if tree:
             stamp = log_state(tree)["refresh"]
-            if stamp.startswith("自动读取 ") and stamp != before:
+            if log_state(tree)["completed"] and stamp.startswith("自动读取 ") and stamp != before:
                 assert sequence(stamp) == previous + 1, "missed refresh"
-                assert not log_state(tree)["refresh_error"]
+                assert not log_state(tree)["refresh_error"], "first refresh failed"
                 return tree
 
     return wait_for(completed, timeout=timeout, description="first new automatic refresh")
@@ -65,8 +65,11 @@ def test_rotation_replaces_the_tail_and_preserves_follow_mode(
         assert path.name == "operations-2030-12-31.log"
     prefix = uuid.uuid4().hex
     # Both limits apply to the initial snapshot; replacement is deliberately short.
+    before_tail = baseline_refresh(logs)
     path.write_text("".join(f"OLD_{prefix}_{i}: {'中' * 50}\n" for i in range(3000)), encoding="utf-8")
-    tree = ready(logs, f"OLD_{prefix}_2999")
+    tree = next_result(logs, before_tail)
+    assert f"OLD_{prefix}_2999" in find(tree, "logs-content")["text"]
+    assert log_state(tree)["completed"]
     logs.wait(end_visible, "old truncated tail is followed")
     assert log_state(tree)["truncated"]
     assert log_state(tree)["display_rows"] >= 1000
@@ -203,6 +206,8 @@ def test_late_observer_cannot_accept_recovery_as_first_read(app_factory, isolate
     path.rename(path.with_suffix(".before-error"))
     path.mkdir()
     try:
+        with pytest.raises(AssertionError, match="first refresh failed"):
+            next_result(logs, baseline)
         logs.wait(lambda t: log_state(t)["refresh_error"], "first refresh failed")
     finally:
         path.rmdir()
@@ -210,3 +215,49 @@ def test_late_observer_cannot_accept_recovery_as_first_read(app_factory, isolate
     ready(logs, "recovered")
     with pytest.raises(AssertionError, match="missed refresh"):
         next_result(logs, baseline)
+
+
+@pytest.mark.p1
+@pytest.mark.parametrize("payload", ["unicode", "rows"])
+def test_snapshot_across_refresh(app_factory, isolated_git, monkeypatch, payload):
+    """Suspend an enumerated list until an independent read sees the next revision."""
+    import accessibility
+
+    app, _ = setup(app_factory, isolated_git)
+    logs = open_logs(app)
+    initial = ready(logs, "Application started")
+    assert not log_state(initial)["truncated"]
+    path = log_path(app, initial)
+    if payload == "unicode":
+        data = ("中" * 100_000 + "END\n").encode()
+        expected = data[-256 * 1024:].decode(errors="ignore").rstrip("\n")
+    else:
+        lines = [f"OLD_{i}" for i in range(3000)]
+        data = ("\n".join(lines) + "\n").encode()
+        expected = "\n".join(lines[-2000:])
+    original = accessibility.controls
+    observations = []
+    baseline = baseline_refresh(logs)
+
+    def interrupted(pid, title, **kwargs):
+        for item in original(pid, title, **kwargs):
+            if not kwargs and not observations:
+                key = (item.native.element_info.automation_id if sys.platform == "win32"
+                       else item.native.get_accessible_id())
+                if key == "logs-status":
+                    observations.append(None)  # Nested observations run uninterrupted.
+                    path.write_bytes(data)
+                    observations[0] = next_result(logs, baseline)
+            yield item
+
+    monkeypatch.setattr(accessibility, "controls", interrupted)
+    resumed = logs.tree()
+    first, = observations
+    trees = [first, resumed, logs.tree()]
+    assert all(find(t, "logs-content")["text"] == expected for t in trees)
+    stamps = [log_state(t)["refresh"] for t in trees]
+    assert stamps == [stamps[0]] * 3
+    flags = [log_state(t)["truncated"] for t in trees]
+    assert flags == [True, True, True], (stamps, flags)
+    assert resumed["state"]["retries"] == 1
+    assert all(log_state(t)["completed"] and not log_state(t)["refresh_error"] for t in trees)

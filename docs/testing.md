@@ -213,6 +213,18 @@ python -m pytest tests/unit -q
 
 大日志准备阶段的首轮与三个同轮样本在 GPUI 测试窗口验证，系统端另查稳定的全文、截断标志和可见行。实际轮转前等待一次已完成的自动读取。替换后只接受紧接着的刷新序号，遇到错误或漏读立即失败。反例先用同名目录触发真实读错，再恢复文件，故意延迟观察以确认后续成功无法替代首轮。旧窗测试阻塞的是打开文件，释放后核对新窗锚点及两轮刷新。Rust 生命周期测试另验关闭时取消读取和轮询、保留视图也没有完成回调。两者均不证明旧结果已投递到新窗。
 
+### Linux 原生失败隔离
+
+Linux 驱动在测试主线程注册、泵送及移除 AT-SPI 监听，回调仅排入来自绑定状态节点的通知。通知时间表示分派时间。以实际属性读数核对首轮，不从通知推断读取成功。每次测量重新枚举虚拟行两遍，核对顺序、行号、文字与矩形，禁止相邻行重叠。滚轮稳定阶段只读所需行的文本和末行标记，记录首行高度与裁剪比例，跨自动轮次的稳定样本不作为完成凭据。
+
+使用同一提交的两个预构建程序。将要隔离的完整 pytest 用例 ID 逐个作为参数传给脚本，参数化 ID 用引号包住。输出目录须为新目录。
+
+```sh
+python tests/isolate_x11.py --app-binary "$APP" --failing-difft-binary "$FIXTURE" --artifacts test-results/isolated 'tests/e2e/test_logs.py::test_paused_read_errors_preserve_content_and_viewport[late-tree]' 'tests/e2e/test_logs.py::test_paused_read_errors_preserve_content_and_viewport[manual]'
+```
+
+每例单独启动 pytest，检查 XML 恰含该例。普通失败保留后继续，中止、缺 XML 或异常退出则停止并核对 `runs.jsonl`。另用原入口在同一进程运行关闭重开和手动刷新用例，核对订阅与注销配对，保留每轮结果。阶段记录见 `phases.jsonl`，原生接口进出、线程、耗时、行号见 `native-calls.jsonl`。隐藏的 `.console` 和 `.*.longrepr` 可能含本地路径或原始断言，只作本地诊断。
+
 ### 日志取证分层
 
 - Rust 的 `real_reads_coalesce_and_preserve_the_first_rotation_result` 用临时文件和 GPUI 执行器运行实际刷新任务。在自动读取完成、排队的手动读取尚未完成时检查轮次和缓冲，再验证三次手动请求合并、目录读错、恢复及继续跟随。

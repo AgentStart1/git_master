@@ -70,6 +70,23 @@ def app_factory(binary, request, isolated_git):
                 app.save_failure()
 
 
+@pytest.hookimpl(tryfirst=True)
+def pytest_runtest_setup(item):
+    if item.config.getoption("setupplan"):
+        return
+    parent = Path(item.config.getoption("--artifacts")) / item.name
+    parent.mkdir(parents=True, exist_ok=True)
+    item.phase_dir = Path(tempfile.mkdtemp(prefix="phases-", dir=parent))
+    write_phase(item, phase="starting")
+
+
+def write_phase(item, **fields):
+    with (item.phase_dir / "phases.jsonl").open("a", encoding="utf8") as out:
+        print(json.dumps(dict(pid=os.getpid(), node=item.nodeid, time=time.time(), **fields)),
+              file=out, flush=True)
+        os.fsync(out.fileno())
+
+
 @pytest.hookimpl(hookwrapper=True)
 def pytest_runtest_makereport(item, call):
     outcome = yield
@@ -78,11 +95,8 @@ def pytest_runtest_makereport(item, call):
         return
     # JUnit may never be finalized if a later native call aborts Python.
     if not hasattr(item, "phase_dir"):
-        parent = Path(item.config.getoption("--artifacts")) / item.name
-        parent.mkdir(parents=True, exist_ok=True)
-        item.phase_dir = Path(tempfile.mkdtemp(prefix="phases-", dir=parent))
-    entry = dict(phase=report.when, outcome=report.outcome, pid=os.getpid(),
-                 node=item.nodeid, time=time.time())
+        return
+    entry = dict(phase=report.when, outcome=report.outcome)
     if report.failed:
         item.failed = True
         if call.excinfo:
@@ -94,9 +108,7 @@ def pytest_runtest_makereport(item, call):
             out.write(report.longreprtext)
             out.flush()
             os.fsync(out.fileno())
-    with (item.phase_dir / "phases.jsonl").open("a", encoding="utf8") as out:
-        print(json.dumps(entry), file=out, flush=True)
-        os.fsync(out.fileno())
+    write_phase(item, **entry)
 
 
 @pytest.fixture(scope="session")

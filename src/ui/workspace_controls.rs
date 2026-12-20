@@ -90,7 +90,11 @@ impl GitMasterApp {
                         .accessibility_id(id)
                         .role(Role::Button)
                         .aria_label(label)
-                        .aria_selected(theme::mode() == mode)
+                        .aria_toggled(if theme::mode() == mode {
+                            Toggled::True
+                        } else {
+                            Toggled::False
+                        })
                         .px(px(8.0))
                         .py(px(5.0))
                         .text_size(px(15.0))
@@ -153,7 +157,11 @@ impl GitMasterApp {
                         .accessibility_id(id)
                         .role(Role::Button)
                         .aria_label(format!("{label} {count}"))
-                        .aria_selected(self.repo_filter == filter)
+                        .aria_toggled(if self.repo_filter == filter {
+                            Toggled::True
+                        } else {
+                            Toggled::False
+                        })
                         .py(px(6.0))
                         .text_size(px(15.0))
                         .focusable()

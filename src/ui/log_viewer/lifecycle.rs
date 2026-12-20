@@ -142,7 +142,10 @@ impl LogsWindow {
             pending_end_check: None,
             window_size: None,
             reading: false,
+            reading_manually: false,
             manual_requested: false,
+            last_refresh: None,
+            #[cfg(test)]
             completed_reads: 0,
             close_subscription: Some(close_subscription),
             file_prompt_task: None,

@@ -192,6 +192,9 @@ impl GitMasterApp {
                         )
                         .children(state.fields.iter().map(|(label, value)| {
                             div()
+                                .id(ElementId::Name(label.clone().into()))
+                                .role(Role::Group)
+                                .aria_label(format!("{label} {value}"))
                                 .flex()
                                 .gap(px(12.0))
                                 .text_size(px(16.0))
@@ -231,7 +234,11 @@ impl GitMasterApp {
                                         .role(Role::Button)
                                         .aria_label("关闭")
                                         .accessibility_id("blocked-close")
-                                        .aria_selected(state.selected == 0)
+                                        .aria_description(if state.selected == 0 {
+                                            "当前键盘操作"
+                                        } else {
+                                            ""
+                                        })
                                         .flex_1()
                                         .p(px(10.0))
                                         .border_1()
@@ -256,7 +263,11 @@ impl GitMasterApp {
                                         .role(Role::Button)
                                         .aria_label(label)
                                         .accessibility_id("blocked-recover")
-                                        .aria_selected(state.selected == 1)
+                                        .aria_description(if state.selected == 1 {
+                                            "当前键盘操作"
+                                        } else {
+                                            ""
+                                        })
                                         .flex_1()
                                         .p(px(10.0))
                                         .border_2()

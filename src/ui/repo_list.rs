@@ -1,5 +1,6 @@
 use super::focus_visibility::KeyboardFocusStyle;
 use super::icons::icon;
+use super::popup::Disclosure;
 use gpui::*;
 
 use crate::app_state::{GitMasterApp, RepoSelection};
@@ -83,7 +84,18 @@ impl GitMasterApp {
                     .aria_label(format!(
                         "{} · {} · {}",
                         repo.name,
-                        repo.current_branch,
+                        format!(
+                            "{} {}",
+                            repo.current_branch,
+                            repo.remote_statuses
+                                .iter()
+                                .filter_map(|s| s.counts)
+                                .map(|(a, b)| format!("↑{a} ↓{b}"))
+                                .collect::<Vec<_>>()
+                                .join(" ")
+                        )
+                        .trim()
+                        .to_string(),
                         if repo.is_dirty { "有更改" } else { "干净" }
                     ))
                     .aria_selected(is_selected)
@@ -175,7 +187,6 @@ impl GitMasterApp {
                             .accessibility_id(format!("repo-{i}-toggle"))
                             .role(Role::Button)
                             .aria_label(format!("{} 子模块", repo.name))
-                            .aria_expanded(is_expanded)
                             .w(px(16.0))
                             .text_size(px(15.0))
                             .text_color(rgb(theme::palette().text_subtle))
@@ -186,17 +197,18 @@ impl GitMasterApp {
                             })
                             .active(|s| s.bg(rgb(theme::palette().bg_overlay)))
                             .cursor_pointer()
-                            .on_click(cx.listener(move |this, _event, _window, cx| {
+                            .disclosure(is_expanded, cx, move |this, expand, _, cx| {
                                 cx.stop_propagation();
-                                if this
-                                    .repos
-                                    .get(i)
-                                    .is_some_and(|repo| !repo.submodules.is_empty())
+                                if this.expanded_repos.contains(&i) != expand
+                                    && this
+                                        .repos
+                                        .get(i)
+                                        .is_some_and(|repo| !repo.submodules.is_empty())
                                 {
                                     this.toggle_repo_expanded(i);
                                     cx.notify();
                                 }
-                            }))
+                            })
                             .child(if has_submodules {
                                 if is_expanded { "▾" } else { "▸" }
                             } else {
@@ -281,7 +293,6 @@ impl GitMasterApp {
                             } else {
                                 "其他仓库"
                             })
-                            .aria_expanded(!collapsed)
                             .px(px(16.0))
                             .pt(px(16.0))
                             .pb(px(8.0))
@@ -317,12 +328,14 @@ impl GitMasterApp {
                                     )
                                     .count()
                             ))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                if !this.collapsed_repo_groups.remove(&group) {
+                            .disclosure(!collapsed, cx, move |this, expand, _, cx| {
+                                if expand {
+                                    this.collapsed_repo_groups.remove(&group);
+                                } else {
                                     this.collapsed_repo_groups.insert(group);
                                 }
                                 cx.notify();
-                            }))
+                            })
                             .into_any_element(),
                     );
                     last_group = Some(group);

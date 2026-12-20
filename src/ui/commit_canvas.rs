@@ -1,4 +1,5 @@
 use super::canvas_paint::paint_edges;
+use super::focus_visibility::KeyboardFocusStyle;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
@@ -392,6 +393,14 @@ impl GitMasterApp {
 
             div()
                 .id(ElementId::Name(format!("canvas-lane-{}", lane.id).into()))
+                .role(Role::Heading)
+                .accessibility_id(format!("canvas-lane-{}", lane.id))
+                .aria_label(if submodule_lane {
+                    format!("子模块 {title}")
+                } else {
+                    title.clone()
+                })
+                .aria_description(status_text.unwrap_or("已加载"))
                 .tooltip(super::tooltip::text(path))
                 .absolute()
                 .left(px(left))
@@ -599,11 +608,14 @@ impl GitMasterApp {
             let id = format!("commit-node-{}-{}", node.id.lane_id, node.id.commit_id);
             let activate_path = commit_path.clone();
             let activate_hash = commit_hash.clone();
-            let description = node
-                .entry
-                .as_ref()
-                .map(|e| format!("{}，父提交 {}", e.message, e.parent_hashes.join(", ")))
-                .unwrap_or_else(|| "未加载".to_string());
+            let description = if is_head {
+                format!("引用 {}\n{}", commit_hash, node.head_labels.join("\n"))
+            } else {
+                node.entry
+                    .as_ref()
+                    .map(|e| format!("{}，父提交 {}", e.message, e.parent_hashes.join(", ")))
+                    .unwrap_or_else(|| "引用的提交尚未加载".to_string())
+            };
             let element = div()
                 .id(ElementId::Name(id.clone().into()))
                 .role(Role::Button)
@@ -611,16 +623,39 @@ impl GitMasterApp {
                 .aria_label(format!(
                     "{} {} {} {}",
                     node.id.lane_id,
-                    node.short_hash(),
-                    if is_head { "HEAD" } else { "" },
+                    if is_head {
+                        commit_hash.get(..7).unwrap_or(&commit_hash)
+                    } else {
+                        node.short_hash()
+                    },
+                    if is_head { "引用" } else { "" },
                     description
                 ))
-                .aria_selected(selected)
+                .aria_description(if selected {
+                    "正在显示此提交详情"
+                } else {
+                    "打开提交详情"
+                })
                 .focusable()
                 .tab_stop(true)
-                .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
+                .keyboard_focus(|s| s.border_2().border_color(rgb(theme::palette().accent)))
+                // The default adapter synthesizes a center click. A covered or
+                // panned card must still activate its own commit by identity.
+                .on_a11y_action(AccessibleAction::Click, {
+                    let app = cx.weak_entity();
+                    let path = activate_path.clone();
+                    let hash = activate_hash.clone();
+                    move |_, window, cx| {
+                        let _ = app.update(cx, |this, cx| {
+                            this.commit_origin = window.focused(cx);
+                            this.open_commit_details(path.clone(), hash.clone(), cx);
+                        });
+                    }
+                })
+                .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                     // Pointer releases already go through CommitPress's drag threshold.
                     if matches!(event, ClickEvent::Keyboard(_)) {
+                        this.commit_origin = window.focused(cx);
                         this.open_commit_details(activate_path.clone(), activate_hash.clone(), cx);
                     }
                 }))
@@ -695,11 +730,12 @@ impl GitMasterApp {
             }))
             .on_mouse_up(
                 MouseButton::Left,
-                cx.listener(|this, event: &MouseUpEvent, _window, cx| {
+                cx.listener(|this, event: &MouseUpEvent, window, cx| {
                     this.commit_canvas_interaction = None;
                     if let Some(mut press) = this.commit_press.take() {
                         press.update(event.position);
                         if !press.dragged {
+                            this.commit_origin = window.focused(cx);
                             this.open_commit_details(press.path, press.hash, cx);
                         }
                     }

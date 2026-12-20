@@ -103,7 +103,9 @@ impl GitMasterApp {
         let mut body = div()
             .id("worktree-content")
             .role(Role::Group)
-            .aria_label(if stash {
+            .aria_label(if stash && count == 0 {
+                "没有暂存记录"
+            } else if stash {
                 "暂存记录"
             } else if count == 0 {
                 "工作区干净"
@@ -842,7 +844,13 @@ impl GitMasterApp {
             state => match state.snapshot() {
                 Some(snapshot) => snapshot,
                 None if self.worktree_selection().is_some() => {
-                    return empty("正在读取差异", "请稍候…");
+                    return div()
+                        .id("loading-preview")
+                        .role(Role::Status)
+                        .accessibility_id("worktree-diff")
+                        .aria_label("正在读取差异")
+                        .child(empty("正在读取差异", "请稍候…"))
+                        .into_any_element();
                 }
                 None => return empty("选择文件查看差异", "暂存操作不会丢弃工作区修改。"),
             },
@@ -973,12 +981,17 @@ impl GitMasterApp {
                 )
             })
         {
-            return super::state_views::message(
-                "file",
-                "二进制文件",
-                "不提供文本预览。可使用“在外部打开此文件”查看。 ",
-            )
-            .into_any_element();
+            return div()
+                .id("binary-diff")
+                .role(Role::Group)
+                .aria_label("二进制文件")
+                .accessibility_id("worktree-diff")
+                .child(super::state_views::message(
+                    "file",
+                    "二进制文件",
+                    "不提供文本预览。可使用“在外部打开此文件”查看。 ",
+                ))
+                .into_any_element();
         }
         if truncated {
             return div().flex().flex_col().flex_1().min_h_0().child(div().p(px(14.0)).flex_shrink_0().bg(rgb(theme::palette().bg_elevated)).text_color(rgb(theme::palette().yellow)).child("预览已截断 · 最多 512 KiB 或 2000 行，当前仅显示有界内容。请在外部打开完整文件。"))

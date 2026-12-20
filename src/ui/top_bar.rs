@@ -1,5 +1,6 @@
 use super::focus_visibility::KeyboardFocusStyle;
 use super::icons::icon;
+use super::popup::Disclosure;
 use gpui::prelude::FluentBuilder;
 use gpui::*;
 
@@ -454,31 +455,8 @@ impl GitMasterApp {
                                         .map(|p| p.display().to_string())
                                         .unwrap_or_default(),
                                 )
-                                .aria_expanded(self.workspace_menu_open)
-                                .on_a11y_action(AccessibleAction::Expand, {
-                                    let app = cx.weak_entity();
-                                    move |_, _, cx| {
-                                        let _ = app.update(cx, |this, cx| {
-                                            this.workspace_menu_open = true;
-                                            cx.notify();
-                                        });
-                                    }
-                                })
-                                .on_a11y_action(AccessibleAction::Collapse, {
-                                    let app = cx.weak_entity();
-                                    move |_, window, cx| {
-                                        let _ = app.update(cx, |this, cx| {
-                                            this.close_popup(
-                                                super::popup::PopupKind::Workspace,
-                                                window,
-                                                cx,
-                                            );
-                                            cx.notify();
-                                        });
-                                    }
-                                })
                                 .track_focus(&popup.focus)
-                                .py(px(9.0))
+                                .py(px(6.0))
                                 .border_1()
                                 .border_color(rgba(0x00000000))
                                 .focusable()
@@ -495,10 +473,22 @@ impl GitMasterApp {
                                 .child(icon("stack-2", 20.0))
                                 .child(dir_label)
                                 .child(icon("chevron-down", 16.0))
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.workspace_menu_open = !this.workspace_menu_open;
-                                    cx.notify();
-                                }))
+                                .disclosure(
+                                    self.workspace_menu_open,
+                                    cx,
+                                    |this, open, window, cx| {
+                                        if open {
+                                            this.workspace_menu_open = true;
+                                        } else {
+                                            this.close_popup(
+                                                super::popup::PopupKind::Workspace,
+                                                window,
+                                                cx,
+                                            );
+                                        }
+                                        cx.notify();
+                                    },
+                                )
                                 .into_any_element(),
                         )
                         .children(
@@ -698,6 +688,10 @@ impl GitMasterApp {
                     .text_size(px(15.0))
                     .text_color(rgb(theme::palette().text_primary))
                     .text_ellipsis()
+                    .id("status-summary")
+                    .role(Role::Group)
+                    .aria_label(summary.clone())
+                    .accessibility_id("status-summary")
                     .child(summary)
                     .into_any_element(),
             )
@@ -708,7 +702,6 @@ impl GitMasterApp {
                         .accessibility_id("status-toggle")
                         .role(Role::Button)
                         .aria_label("任务详情")
-                        .aria_expanded(self.status_expanded)
                         .focusable()
                         .tab_stop(true)
                         .keyboard_focus(|s| s.border_1().border_color(rgb(theme::palette().accent)))
@@ -722,10 +715,10 @@ impl GitMasterApp {
                         } else {
                             "查看详情"
                         })
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.status_expanded = !this.status_expanded;
+                        .disclosure(self.status_expanded, cx, |this, open, _, cx| {
+                            this.status_expanded = open;
                             cx.notify();
-                        }))
+                        })
                         .into_any_element(),
                 )
                 .child(
@@ -816,6 +809,10 @@ impl GitMasterApp {
             );
         }
         let mut footer = div()
+            .id("status-footer")
+            .role(Role::Group)
+            .aria_label("任务状态")
+            .accessibility_id("status-footer")
             .flex()
             .flex_col()
             .flex_shrink_0()
@@ -828,6 +825,10 @@ impl GitMasterApp {
         if running {
             footer = footer.child(
                 div()
+                    .id("task-activity")
+                    .role(Role::ProgressIndicator)
+                    .aria_label("正在执行")
+                    .accessibility_id("task-activity")
                     .h(px(2.0))
                     .flex_shrink_0()
                     .w_full()

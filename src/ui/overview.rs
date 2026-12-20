@@ -455,7 +455,10 @@ impl GitMasterApp {
         div()
             .id("repo-info-scroll")
             .role(Role::Group)
-            .aria_label(format!("当前分支 {}", detail.current_branch))
+            .aria_label(format!(
+                "当前分支 {} · 新增 {}",
+                detail.current_branch, detail.file_status.new_files
+            ))
             .accessibility_id("info-content")
             .flex()
             .flex_1()
@@ -528,8 +531,12 @@ fn line(label: &'static str, value: String) -> Div {
         )
 }
 fn button(id: impl Into<SharedString>, label: &str) -> Stateful<Div> {
+    let id = id.into();
     div()
-        .id(ElementId::Name(id.into()))
+        .id(ElementId::Name(id.clone()))
+        .role(Role::Button)
+        .aria_label(label.to_owned())
+        .accessibility_id(id)
         .px(px(10.0))
         .py(px(4.0))
         .border_1()

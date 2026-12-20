@@ -31,7 +31,11 @@ impl GitMasterApp {
                     .accessibility_id("log-view-list")
                     .role(Role::Button)
                     .aria_label("列表")
-                    .aria_selected(self.log_view_mode == LogViewMode::List)
+                    .aria_toggled(if self.log_view_mode == LogViewMode::List {
+                        Toggled::True
+                    } else {
+                        Toggled::False
+                    })
                     .px(px(10.0))
                     .py(px(4.0))
                     .rounded(px(3.0))
@@ -60,7 +64,11 @@ impl GitMasterApp {
                     .accessibility_id("log-view-canvas")
                     .role(Role::Button)
                     .aria_label("画布")
-                    .aria_selected(self.log_view_mode == LogViewMode::Canvas)
+                    .aria_toggled(if self.log_view_mode == LogViewMode::Canvas {
+                        Toggled::True
+                    } else {
+                        Toggled::False
+                    })
                     .px(px(10.0))
                     .py(px(4.0))
                     .rounded(px(3.0))
@@ -95,7 +103,11 @@ impl GitMasterApp {
                     .id("log-load-more")
                     .accessibility_id("log-load-more")
                     .role(Role::Button)
-                    .aria_label("加载更多")
+                    .aria_label(if loading {
+                        "加载中…"
+                    } else {
+                        "加载更多"
+                    })
                     .px(px(8.0))
                     .text_size(px(14.0))
                     .child(if loading {

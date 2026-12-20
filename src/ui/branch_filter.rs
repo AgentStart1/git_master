@@ -1,5 +1,6 @@
 use super::focus_visibility::KeyboardFocusStyle;
 use super::icons::icon;
+use super::popup::Disclosure;
 use super::{log_actions::LogAction, theme};
 use crate::app_state::GitMasterApp;
 use gpui::prelude::FluentBuilder;
@@ -44,23 +45,33 @@ impl GitMasterApp {
                     .id("repository-menu")
                     .accessibility_id("repository-menu")
                     .role(Role::Button)
-                    .aria_label("仓库菜单")
+                    .aria_label(format!("仓库菜单 {name}"))
                     .focusable()
                     .tab_stop(true)
                     .keyboard_focus(|s| s.border_1().border_color(rgb(theme::palette().accent)))
                     .active(|s| s.bg(rgb(theme::palette().bg_overlay)))
                     .cursor_pointer()
                     .tooltip(super::tooltip::text(detail.path.clone()))
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        if let Some((index, _, target, _, _)) = this.selected_remote_action_target()
-                        {
-                            this.open_context_menu(index, window.mouse_position());
-                            if let Some(menu) = &mut this.context_menu {
-                                menu.target_path = Some(target);
+                    .disclosure(
+                        self.context_menu
+                            .as_ref()
+                            .is_some_and(|menu| menu.target_path.is_some()),
+                        cx,
+                        |this, open, window, cx| {
+                            if !open {
+                                this.close_context_menu();
+                                cx.notify();
+                            } else if let Some((index, _, target, _, _)) =
+                                this.selected_remote_action_target()
+                            {
+                                this.open_context_menu(index, window.mouse_position());
+                                if let Some(menu) = &mut this.context_menu {
+                                    menu.target_path = Some(target);
+                                }
+                                cx.notify();
                             }
-                            cx.notify();
-                        }
-                    }))
+                        },
+                    )
                     .text_size(px(24.0))
                     .font_weight(FontWeight::SEMIBOLD)
                     .flex()
@@ -122,7 +133,21 @@ impl GitMasterApp {
             .accessibility_id(id)
             .role(Role::Button)
             .aria_label(label.to_owned())
-            .aria_expanded(open)
+            .aria_description(if picker == BranchPicker::Display {
+                self.detail
+                    .as_ref()
+                    .map(|detail| {
+                        let names = if self.log_visible_branches.is_empty() {
+                            Self::default_log_visible_branches(detail)
+                        } else {
+                            self.log_visible_branches.clone()
+                        };
+                        names.into_iter().collect::<Vec<_>>().join(", ")
+                    })
+                    .unwrap_or_default()
+            } else {
+                String::new()
+            })
             .px(px(9.0))
             .py(px(5.0))
             .text_size(px(15.0))
@@ -139,9 +164,9 @@ impl GitMasterApp {
             .border_color(rgb(theme::palette().border))
             .rounded(px(3.0))
             .child(format!("{label}  {}", if open { "▴" } else { "▾" }))
-            .on_click(cx.listener(move |this, _, window, cx| {
+            .disclosure(open, cx, move |this, expand, window, cx| {
                 this.branch_keyboard_index = None;
-                if open {
+                if !expand {
                     this.close_branch_picker(picker, window, cx);
                 } else {
                     this.branch_picker = Some(picker);
@@ -150,7 +175,7 @@ impl GitMasterApp {
                     }
                 }
                 cx.notify();
-            }))
+            })
             .into_any_element();
         div()
             .relative()

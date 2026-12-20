@@ -88,6 +88,7 @@ pub struct GitMasterApp {
     pub navigation_revision: u64,
     pub detail_revision: u64,
     pub worktree_preview: crate::preview_state::PreviewState,
+    pub commit_origin: Option<FocusHandle>,
     pub selected_commit: Option<(PathBuf, String)>,
     pub commit_expanded_file: Option<PathBuf>,
     pub commit_message_source: bool,
@@ -170,6 +171,7 @@ impl GitMasterApp {
             navigation_revision: 0,
             detail_revision: 0,
             worktree_preview: Default::default(),
+            commit_origin: None,
             selected_commit: None,
             commit_expanded_file: None,
             commit_message_source: false,
@@ -571,6 +573,11 @@ impl Render for GitMasterApp {
             .id("main-content")
             .role(Role::Group)
             .aria_label("仓库与详情")
+            .aria_description(
+                self.selected_path()
+                    .map(|p| p.display().to_string())
+                    .unwrap_or_default(),
+            )
             .accessibility_id("main-content")
             .flex()
             .flex_row()
@@ -582,6 +589,10 @@ impl Render for GitMasterApp {
         let main_content = main_content.into_any_element();
 
         let root = div()
+            .id("workspace")
+            .role(Role::Group)
+            .aria_label("Git Master")
+            .accessibility_id("workspace")
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 if event.keystroke.key == "escape" && this.dismiss_open_popup(window, cx) {
                     cx.stop_propagation();

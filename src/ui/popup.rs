@@ -89,3 +89,36 @@ impl GitMasterApp {
         kind.close(self);
     }
 }
+
+/// Expanded buttons expose ExpandCollapse instead of Invoke on Windows.
+/// Keep pointer/keyboard toggles and explicit system actions on the same path.
+pub(super) trait Disclosure {
+    fn disclosure(
+        self,
+        expanded: bool,
+        cx: &Context<GitMasterApp>,
+        set: impl Fn(&mut GitMasterApp, bool, &mut Window, &mut Context<GitMasterApp>) + Clone + 'static,
+    ) -> Self;
+}
+
+impl Disclosure for Stateful<Div> {
+    fn disclosure(
+        mut self,
+        expanded: bool,
+        cx: &Context<GitMasterApp>,
+        set: impl Fn(&mut GitMasterApp, bool, &mut Window, &mut Context<GitMasterApp>) + Clone + 'static,
+    ) -> Self {
+        for (action, desired) in [
+            (AccessibleAction::Expand, true),
+            (AccessibleAction::Collapse, false),
+        ] {
+            let app = cx.weak_entity();
+            let apply = set.clone();
+            self = self.on_a11y_action(action, move |_, window, cx| {
+                let _ = app.update(cx, |this, cx| apply(this, desired, window, cx));
+            });
+        }
+        self.aria_expanded(expanded)
+            .on_click(cx.listener(move |this, _, window, cx| set(this, !expanded, window, cx)))
+    }
+}

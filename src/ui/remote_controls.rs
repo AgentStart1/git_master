@@ -1,5 +1,6 @@
 use super::focus_visibility::KeyboardFocusStyle;
 use super::icons::icon;
+use super::popup::Disclosure;
 use super::theme;
 use crate::app_state::GitMasterApp;
 use gpui::prelude::FluentBuilder;
@@ -244,7 +245,7 @@ impl GitMasterApp {
                             .relative()
                             .child(
                                 div()
-                                        .id(ElementId::Name(more_id.clone().into())).role(Role::Button).aria_label(format!("{} 更多操作",remote.name)).aria_expanded(is_open).accessibility_id(more_id.clone())
+                                        .id(ElementId::Name(more_id.clone().into())).role(Role::Button).aria_label(format!("{} 更多操作",remote.name)).accessibility_id(more_id.clone())
                                         .track_focus(&popup.focus)
                                         .px(px(6.0))
                                         .py(px(6.0))
@@ -256,14 +257,14 @@ impl GitMasterApp {
                                         .active(|s| s.bg(rgb(theme::palette().bg_overlay)))
                                         .cursor_pointer()
                                         .child("⋯")
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            this.remote_menu = if is_open {
-                                                None
+                                        .disclosure(is_open, cx, move |this, expand, window, cx| {
+                                            if expand {
+                                                this.remote_menu = Some(menu_name.clone());
                                             } else {
-                                                Some(menu_name.clone())
-                                            };
+                                                this.close_popup(super::popup::PopupKind::Remote, window, cx);
+                                            }
                                             cx.notify();
-                                        })).into_any_element(),
+                                        }).into_any_element(),
                             )
                             .children(is_open.then(|| {
                                 deferred(
@@ -289,7 +290,7 @@ impl GitMasterApp {
                                                         .id(ElementId::Name(
                                                             format!("remote-copy-{}", remote.name)
                                                                 .into(),
-                                                        ))
+                                                        )).accessibility_id(format!("remote-copy-{}",remote.name)).role(Role::MenuItem).aria_label(format!("复制地址 {}",remote.name))
                                                         .px(px(12.0))
                                                         .py(px(6.0))
                                                         .focusable()
@@ -332,7 +333,7 @@ impl GitMasterApp {
                                                                 remote.name
                                                             )
                                                             .into(),
-                                                        ))
+                                                        )).accessibility_id(format!("remote-refresh-{}",remote.name)).role(Role::MenuItem).aria_label(format!("刷新 {}",remote.name))
                                                         .px(px(12.0))
                                                         .py(px(6.0))
                                                         .focusable()

@@ -1,4 +1,5 @@
 use super::focus_visibility::KeyboardFocusStyle;
+use gpui::prelude::FluentBuilder;
 use gpui::*;
 
 use super::theme;
@@ -21,7 +22,10 @@ pub struct LogsWindow {
     pending_end_check: Option<u64>,
     window_size: Option<Size<Pixels>>,
     reading: bool,
+    reading_manually: bool,
     manual_requested: bool,
+    last_refresh: Option<String>,
+    #[cfg(test)]
     completed_reads: u64,
     close_subscription: Option<Subscription>,
     file_prompt_task: Option<Task<()>>,
@@ -66,9 +70,14 @@ impl LogsWindow {
     fn refresh(&mut self, manual: bool, cx: &mut Context<'_, Self>) {
         if self.reading {
             self.manual_requested |= manual;
+            if manual {
+                cx.notify();
+            }
             return;
         }
         self.reading = true;
+        self.reading_manually = manual;
+        cx.notify();
         self.revision += 1;
         let revision = self.revision;
 
@@ -90,7 +99,19 @@ impl LogsWindow {
                         return;
                     }
                     this.reading = false;
-                    this.completed_reads += 1;
+                    this.last_refresh = Some(format!(
+                        "{} {}",
+                        if manual {
+                            "手动刷新"
+                        } else {
+                            "自动读取"
+                        },
+                        chrono::Local::now().format("%H:%M:%S%.3f")
+                    ));
+                    #[cfg(test)]
+                    {
+                        this.completed_reads += 1;
+                    }
                     if let (State::Ready(current), Ok(next)) = (&this.viewer.state, &result) {
                         if current.path != next.path {
                             this.file_notice = Some(if this.selected_file.is_none() {
@@ -140,6 +161,17 @@ impl LogsWindow {
     }
     pub(crate) fn render_logs(&self, cx: &mut Context<'_, Self>) -> AnyElement {
         let state = &self.viewer.state;
+        let refresh = if self.manual_requested {
+            "手动刷新已排队"
+        } else if self.reading {
+            if self.reading_manually {
+                "正在手动刷新"
+            } else {
+                "正在自动读取"
+            }
+        } else {
+            self.last_refresh.as_deref().unwrap_or("等待刷新")
+        };
         let copy = matches!(state, State::Ready(snapshot) if !snapshot.text.is_empty());
         let file = match state {
             State::Ready(s) => s
@@ -456,6 +488,7 @@ impl LogsWindow {
                     .id("logs-status")
                     .role(Role::Status)
                     .accessibility_id("logs-status")
+                    .aria_description(refresh.to_owned())
                     .aria_label(self.viewer.refresh_error.clone().unwrap_or_else(|| {
                         if self.viewer.following {
                             "正在跟随最新日志".into()
@@ -473,22 +506,25 @@ impl LogsWindow {
                     } else {
                         theme::palette().yellow
                     }))
-                    .child(if let Some(error) = &self.viewer.refresh_error {
-                        format!(
-                            "读取失败，正在自动重试 · {} · {error}",
-                            if self.viewer.following {
-                                "正在跟随最新日志"
-                            } else {
-                                "已暂停跟随"
-                            }
-                        )
-                    } else if self.viewer.following {
-                        "每秒自动读取 · 正在跟随最新日志".into()
-                    } else if self.viewer.pending.is_some() {
-                        "每秒自动读取 · 已暂停跟随 · 有新日志缓冲，点击继续跟随查看".into()
-                    } else {
-                        "每秒自动读取 · 已暂停跟随".into()
-                    })
+                    .child(format!(
+                        "{refresh} · {}",
+                        if let Some(error) = &self.viewer.refresh_error {
+                            format!(
+                                "读取失败，正在自动重试 · {} · {error}",
+                                if self.viewer.following {
+                                    "正在跟随最新日志"
+                                } else {
+                                    "已暂停跟随"
+                                }
+                            )
+                        } else if self.viewer.following {
+                            "每秒自动读取 · 正在跟随最新日志".into()
+                        } else if self.viewer.pending.is_some() {
+                            "每秒自动读取 · 已暂停跟随 · 有新日志缓冲，点击继续跟随查看".into()
+                        } else {
+                            String::from("每秒自动读取 · 已暂停跟随")
+                        }
+                    ))
                     .into_any_element(),
             )
             .children(notice.map(|message| {
@@ -507,13 +543,13 @@ impl LogsWindow {
                     .accessibility_id("logs-content")
                     .role(Role::Group)
                     .aria_label("操作日志")
-                    .aria_value(state.display_text().to_owned())
-                    .aria_description(if self.viewer.pending.is_some() {
-                        "有待显示的更新"
-                    } else if self.viewer.following {
-                        "跟随中"
-                    } else {
-                        "已暂停"
+                    // AT-SPI only exposes Text for nodes with text ranges.
+                    // Keep the full bounded snapshot available beyond the virtual rows.
+                    .when(cfg!(target_os = "linux"), |panel| {
+                        panel.aria_description(state.display_text().to_owned())
+                    })
+                    .when(!cfg!(target_os = "linux"), |panel| {
+                        panel.aria_value(state.display_text().to_owned())
                     })
                     .flex_1()
                     .min_h(px(0.0))
@@ -545,6 +581,13 @@ impl LogsWindow {
                             .role(Role::ListBox)
                             .aria_label("日志行")
                             .accessibility_id("logs-viewport")
+                            .aria_description(if self.viewer.pending.is_some() {
+                                "有待显示的更新"
+                            } else if self.viewer.following {
+                                "跟随中"
+                            } else {
+                                "已暂停"
+                            })
                             .size_full()
                             .child(content),
                     )
@@ -656,6 +699,10 @@ impl Render for LogsWindow {
             });
         }
         let panel = div()
+            .id("logs-window")
+            .role(Role::Group)
+            .aria_label("操作日志窗口")
+            .accessibility_id("logs-window")
             .on_key_down(|event: &KeyDownEvent, window, cx| {
                 if event.keystroke.key == "tab" {
                     if event.keystroke.modifiers.shift {
@@ -702,6 +749,14 @@ impl Render for LogsWindow {
                             let id = format!("logs-theme-{}", mode.name());
                             div()
                                 .id(ElementId::Name(id.clone().into()))
+                                .role(Role::Button)
+                                .aria_label(label)
+                                .accessibility_id(id.clone())
+                                .aria_toggled(if theme::mode() == mode {
+                                    Toggled::True
+                                } else {
+                                    Toggled::False
+                                })
                                 .p(px(8.0))
                                 .focusable()
                                 .tab_stop(true)

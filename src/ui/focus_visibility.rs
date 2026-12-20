@@ -43,7 +43,7 @@ fn set_keyboard_navigation(visible: bool, cx: &mut App) {
 
 // Capture before child handlers, including menus that consume Tab/Escape.
 // Do not consume input or blur the focused element.
-pub fn track_input(root: Div) -> impl IntoElement {
+pub fn track_input(root: Stateful<Div>) -> impl IntoElement {
     let root = root.capture_key_down(|event, _, cx| {
         if navigation_key(&event.keystroke.key) {
             set_keyboard_navigation(true, cx);

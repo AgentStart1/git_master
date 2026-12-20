@@ -173,12 +173,17 @@ impl GitMasterApp {
                     "{} {} {} {}",
                     entry.hash, entry.message, entry.author, entry.date
                 ))
-                .aria_selected(selected)
+                .aria_description(if selected {
+                    "正在显示此提交详情"
+                } else {
+                    "打开提交详情"
+                })
                 .accessibility_id(format!("log-commit-{}", entry.full_hash))
                 .focusable()
                 .tab_stop(true)
                 .cursor_pointer()
-                .on_click(cx.listener(move |this, _, _, cx| {
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.commit_origin = window.focused(cx);
                     this.open_commit_details(path.clone(), hash.clone(), cx)
                 }))
                 .h(px(ROW_HEIGHT))

@@ -26,6 +26,7 @@ impl GitMasterApp {
         self.commit_file_task = None;
         self.commit_file_preview = None;
         self.commit_expanded_file = None;
+        self.commit_origin = None;
         self.selected_commit = None;
         self.commit_text = None;
         self.commit_presentation = None;
@@ -142,6 +143,7 @@ impl GitMasterApp {
                 .id("commit-details")
                 .role(Role::Group)
                 .aria_label("提交详情")
+                .aria_description(text.clone())
                 .accessibility_id("commit-details")
                 .flex()
                 .flex_col()
@@ -305,7 +307,10 @@ impl GitMasterApp {
                                 .active(|s| s.bg(rgb(theme::palette().bg_overlay)))
                                 .cursor_pointer()
                                 .child("关闭")
-                                .on_click(cx.listener(|this, _, _, cx| {
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    if let Some(origin) = this.commit_origin.take() {
+                                        window.focus(&origin, cx);
+                                    }
                                     this.close_commit_details();
                                     cx.notify();
                                 }))
@@ -540,6 +545,14 @@ fn render_commit_content(
                         .child(
                             div()
                                 .id("commit-message-source")
+                                .role(Role::Button)
+                                .aria_label("查看源码")
+                                .accessibility_id("commit-message-source")
+                                .aria_toggled(if app.commit_message_source {
+                                    Toggled::True
+                                } else {
+                                    Toggled::False
+                                })
                                 .focusable()
                                 .tab_stop(true)
                                 .keyboard_focus(|s| {
@@ -562,6 +575,9 @@ fn render_commit_content(
                         .child(
                             div()
                                 .id("commit-message-copy")
+                                .role(Role::Button)
+                                .aria_label("复制提交正文")
+                                .accessibility_id("commit-message-copy")
                                 .focusable()
                                 .tab_stop(true)
                                 .keyboard_focus(|s| {
@@ -582,15 +598,22 @@ fn render_commit_content(
                         ),
                 )
                 .child(
-                    if app.commit_message_source {
-                        div()
-                            .whitespace_normal()
-                            .child(data.description.clone())
-                            .into_any_element()
-                    } else {
-                        super::markdown::render(&data.markdown)
-                    }
-                    .into_any_element(),
+                    div()
+                        .id("commit-message-body")
+                        .role(Role::Group)
+                        .aria_label("提交正文")
+                        .aria_description(data.description.clone())
+                        .accessibility_id("commit-message-body")
+                        .flex_shrink_0()
+                        .child(if app.commit_message_source {
+                            div()
+                                .whitespace_normal()
+                                .child(data.description.clone())
+                                .into_any_element()
+                        } else {
+                            super::markdown::render(&data.markdown)
+                        })
+                        .into_any_element(),
                 ),
         )
         .into_any_element()

@@ -233,7 +233,11 @@ impl Render for Confirmation {
                     .accessibility_id(id.clone())
                     .role(Role::Button)
                     .aria_label(label.clone())
-                    .aria_selected(self.selected == index)
+                    .aria_description(if self.selected == index {
+                        "当前键盘操作"
+                    } else {
+                        ""
+                    })
                     .flex_1()
                     .min_h(px(40.0))
                     .px(px(14.0))

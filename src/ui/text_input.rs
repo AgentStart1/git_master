@@ -590,6 +590,9 @@ impl Render for TextInput {
             })
             .aria_label(self.placeholder.clone())
             .aria_value(self.content.clone())
+            .when(cfg!(target_os = "linux"), |input| {
+                input.aria_description(self.content.clone())
+            })
             .tab_stop(true)
             .cursor(CursorStyle::IBeam)
             .on_action(cx.listener(Self::backspace))

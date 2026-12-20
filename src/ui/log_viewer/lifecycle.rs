@@ -334,6 +334,39 @@ mod tests {
     }
 
     #[gpui::test]
+    fn follow_input(cx: &mut TestAppContext) {
+        let parent = cx.new(|_| GitMasterApp::new());
+        let (logs, cx) = cx.add_window_view(|window, cx| {
+            LogsWindow::new(
+                window.window_handle().window_id(),
+                parent.downgrade(),
+                1,
+                cx,
+            )
+        });
+        cx.simulate_accessibility_activation();
+        let button = cx.debug_bounds("logs-follow").unwrap();
+        cx.simulate_click(button.center(), Default::default());
+        cx.run_until_parked();
+        assert!(!logs.read_with(cx, |view, _| view.viewer.following));
+        cx.simulate_keystrokes("tab");
+        let dump = cx.update(|window, _| window.debug_a11y_tree_json().unwrap());
+        let tree: serde_json::Value = serde_json::from_str(&dump).unwrap();
+        assert!(dump.contains("继续跟随"));
+        let focus = &tree["nodes"][tree["gpui_focus"].as_str().unwrap()]["aria"];
+        assert_eq!(focus["label"], "今日日志");
+        assert_eq!(focus["role"], "Button");
+        cx.simulate_keystrokes("shift-tab");
+        cx.simulate_keystrokes("enter");
+        assert!(!logs.read_with(cx, |view, _| view.viewer.following));
+        cx.simulate_event(gpui::KeyUpEvent {
+            keystroke: gpui::Keystroke::parse("enter").unwrap(),
+        });
+        cx.run_until_parked();
+        assert!(logs.read_with(cx, |view, _| view.viewer.following));
+    }
+
+    #[gpui::test]
     fn logs_accesskit_tree(cx: &mut TestAppContext) {
         let parent = cx.new(|_| GitMasterApp::new());
         let (logs, cx) = cx.add_window_view(|window, cx| {
@@ -543,5 +576,248 @@ mod tests {
         drop(parent);
         cx.run_until_parked();
         assert!(cx.windows().is_empty());
+    }
+
+    #[gpui::test]
+    fn rotation_first_frame_and_resume(cx: &mut TestAppContext) {
+        use crate::log_viewer::State;
+        for mode in ["rename", "truncate", "replace", "next-day"] {
+            for paused in [false, true] {
+                let dir = tempfile::tempdir().unwrap();
+                let path = dir.path().join("operations-2030-12-31.log");
+                let lines = (0..3000)
+                    .map(|i| format!("OLD_{i}: {}\n", "中".repeat(50)))
+                    .collect::<Vec<_>>();
+                let old = lines.concat();
+                std::fs::write(&path, &old).unwrap();
+                let mut expected = String::new();
+                for line in lines.iter().rev().take(2000) {
+                    if expected.len() + line.len() > 256 * 1024 {
+                        break;
+                    }
+                    expected.insert_str(0, line);
+                }
+                let parent = cx.new(|_| GitMasterApp::new());
+                let (logs, window) = cx.add_window_view(|window, cx| {
+                    LogsWindow::new(
+                        window.window_handle().window_id(),
+                        parent.downgrade(),
+                        1,
+                        cx,
+                    )
+                });
+                window.simulate_accessibility_activation();
+                logs.update(window, |view, cx| {
+                    view.selected_file = Some(path.clone());
+                    view.refresh(false, cx);
+                });
+                window.run_until_parked();
+                logs.read_with(window, |view, _| {
+                    let State::Ready(snapshot) = &view.viewer.state else {
+                        panic!("no initial snapshot")
+                    };
+                    assert_eq!(view.completed_reads, 1);
+                    assert!(snapshot.truncated && snapshot.rows.len() >= 1000);
+                    assert_eq!(snapshot.text, expected.trim_end());
+                });
+                let toggle = window.debug_bounds("logs-follow").unwrap().center();
+                if paused {
+                    window.simulate_click(toggle, Default::default());
+                }
+                let next = "NEW\nFINAL";
+                let mut destination = path.clone();
+                match mode {
+                    "rename" => std::fs::rename(&path, dir.path().join("archive")).unwrap(),
+                    "replace" => {
+                        let incoming = dir.path().join("incoming");
+                        std::fs::write(&incoming, next).unwrap();
+                        std::fs::rename(incoming, &path).unwrap();
+                    }
+                    "next-day" => destination = dir.path().join("operations-2031-01-01.log"),
+                    _ => {}
+                }
+                if mode != "replace" {
+                    std::fs::write(&destination, next).unwrap();
+                }
+                logs.update(window, |view, cx| {
+                    view.selected_file = Some(destination.clone());
+                    view.refresh(false, cx);
+                });
+                window.run_until_parked();
+                logs.read_with(window, |view, _| {
+                    assert_eq!(view.revision, 2);
+                    assert_eq!(view.completed_reads, 2);
+                    assert!(!view.reading && view.viewer.refresh_error.is_none());
+                    assert_eq!(view.viewer.following, !paused);
+                    assert_eq!(view.viewer.pending.is_some(), paused);
+                    if paused {
+                        let State::Ready(snapshot) = &view.viewer.state else {
+                            panic!("lost paused tail")
+                        };
+                        assert_eq!(snapshot.path, path);
+                        assert_eq!(snapshot.text, expected.trim_end());
+                        assert!(snapshot.truncated);
+                        assert_eq!(view.viewer.pending.as_ref().unwrap().text, next);
+                    }
+                });
+                if paused {
+                    window.simulate_click(toggle, Default::default());
+                }
+                window.run_until_parked();
+                logs.read_with(window, |view, _| {
+                    let State::Ready(snapshot) = &view.viewer.state else {
+                        panic!("no replacement")
+                    };
+                    assert_eq!(snapshot.path, destination);
+                    assert_eq!(snapshot.text, next);
+                    assert!(
+                        !snapshot.truncated
+                            && view.viewer.pending.is_none()
+                            && view.viewer.following
+                    );
+                    assert_eq!(view.completed_reads, 2);
+                });
+                window.update(|w, _| w.remove_window());
+            }
+        }
+    }
+
+    #[gpui::test]
+    fn interrupted_log_frames(cx: &mut TestAppContext) {
+        for unicode in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("large.log");
+            std::fs::write(&path, "before").unwrap();
+            let parent = cx.new(|_| GitMasterApp::new());
+            let (logs, window) = cx.add_window_view(|window, cx| {
+                let mut view = LogsWindow::new(
+                    window.window_handle().window_id(),
+                    parent.downgrade(),
+                    1,
+                    cx,
+                );
+                view.selected_file = Some(path.clone());
+                view
+            });
+            window.simulate_accessibility_activation();
+            let read = |window: &mut gpui::VisualTestContext| {
+                logs.update(window, |view, cx| view.refresh(false, cx));
+                window.run_until_parked();
+            };
+            read(window);
+            let before = logs.read_with(window, |view, _| view.revision);
+            let (data, expected) = if unicode {
+                let data = format!("{}END\n", "中".repeat(100_000));
+                let bytes = &data.as_bytes()[data.len() - 256 * 1024..];
+                let suffix = (0..3)
+                    .find_map(|i| std::str::from_utf8(&bytes[i..]).ok())
+                    .unwrap()
+                    .trim_end()
+                    .to_string();
+                (data, suffix)
+            } else {
+                let rows = (0..3000).map(|i| format!("OLD_{i}")).collect::<Vec<_>>();
+                (rows.join("\n") + "\n", rows[1000..].join("\n"))
+            };
+            std::fs::write(path, data).unwrap();
+            read(window);
+            for _ in 0..3 {
+                logs.read_with(window, |v, _| {
+                    assert_eq!(v.completed_reads, before + 1);
+                    assert!(v.viewer.refresh_error.is_none() && !v.reading);
+                });
+                let dump = window.update(|w, _| w.debug_a11y_tree_json().unwrap());
+                let tree: serde_json::Value = serde_json::from_str(&dump).unwrap();
+                let nodes = tree["nodes"].as_object().unwrap();
+                let panel = nodes
+                    .values()
+                    .find(|n| n["aria"]["label"] == "操作日志")
+                    .unwrap();
+                assert_eq!(
+                    panel["aria"][if cfg!(target_os = "linux") {
+                        "description"
+                    } else {
+                        "value"
+                    }]
+                    .as_str(),
+                    Some(expected.as_str())
+                );
+                assert!(nodes.values().any(|n| {
+                    n["aria"]["role"] == "Status"
+                        && n["aria"]["label"]
+                            .as_str()
+                            .is_some_and(|s| s.contains("已显示有界尾部"))
+                }));
+            }
+            window.update(|w, _| w.remove_window());
+        }
+    }
+
+    #[gpui::test]
+    fn paused_manual_error_cannot_be_replaced_by_auto(cx: &mut TestAppContext) {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("test.log");
+        let parent = cx.new(|_| GitMasterApp::new());
+        let (logs, window) = cx.add_window_view(|window, cx| {
+            let mut v = LogsWindow::new(
+                window.window_handle().window_id(),
+                parent.downgrade(),
+                1,
+                cx,
+            );
+            v.selected_file = Some(path.clone());
+            v
+        });
+        window.simulate_accessibility_activation();
+        let click = |window: &mut gpui::VisualTestContext, id| {
+            let center = window.debug_bounds(id).unwrap().center();
+            window.simulate_click(center, Default::default());
+            window.run_until_parked();
+        };
+        let auto = |window: &mut gpui::VisualTestContext| {
+            logs.update(window, |v, cx| v.refresh(false, cx));
+            window.run_until_parked();
+        };
+        std::fs::write(&path, "first").unwrap();
+        auto(window);
+        click(window, "logs-follow");
+        std::fs::remove_file(&path).unwrap();
+        std::fs::create_dir(&path).unwrap();
+        for (n, kind) in [(2, "自动读取"), (3, "手动刷新"), (4, "自动读取")] {
+            if n == 3 {
+                click(window, "logs-refresh");
+            } else {
+                auto(window);
+            }
+            logs.read_with(window, |view, _| {
+                assert_eq!(view.completed_reads, n);
+                assert!(view.last_refresh.as_ref().unwrap().starts_with(kind));
+                assert!(
+                    view.viewer
+                        .refresh_error
+                        .as_ref()
+                        .unwrap()
+                        .contains("Cannot read")
+                );
+                assert!(!view.viewer.following && view.viewer.pending.is_none());
+                assert_eq!(view.viewer.state.display_text(), "first");
+            });
+            let frame = window.update(|w, _| w.debug_a11y_tree_json().unwrap());
+            assert!(frame.contains("Cannot read") && frame.contains(&format!("第 {n} 次")));
+        }
+        std::fs::remove_dir(&path).unwrap();
+        std::fs::write(&path, "recovered").unwrap();
+        auto(window);
+        logs.read_with(window, |view, _| {
+            assert_eq!(view.completed_reads, 5);
+            assert!(view.viewer.refresh_error.is_none());
+            assert_eq!(view.viewer.state.display_text(), "first");
+            assert_eq!(view.viewer.pending.as_ref().unwrap().text, "recovered");
+        });
+        click(window, "logs-follow");
+        logs.read_with(window, |view, _| {
+            assert!(view.viewer.following && view.viewer.pending.is_none());
+            assert_eq!(view.viewer.state.display_text(), "recovered");
+        });
     }
 }

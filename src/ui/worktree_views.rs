@@ -373,6 +373,7 @@ impl GitMasterApp {
                     )
                     .child(
                         div()
+                            .debug_selector(|| id.clone())
                             .id(ElementId::Name(id.clone().into()))
                             .accessibility_id(id.clone())
                             .role(Role::ListBoxOption)
@@ -786,6 +787,7 @@ impl GitMasterApp {
                         .map(|section| {
                             let id = format!("stash-section-{}", section.key());
                             div()
+                                .debug_selector(|| id.clone())
                                 .id(ElementId::Name(id.clone().into()))
                                 .role(Role::Tab)
                                 .aria_label(section.title())

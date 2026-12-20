@@ -301,6 +301,13 @@ impl GitMasterApp {
             theme::palette().text_primary
         };
         let button = div()
+            .debug_selector(|| {
+                if danger {
+                    "stash-drop".to_owned()
+                } else {
+                    id.clone()
+                }
+            })
             .id(ElementId::Name(id.clone().into()))
             .px(px(if heading { 0.0 } else { 11.0 }))
             .py(px(if heading { 0.0 } else { 6.0 }))

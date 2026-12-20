@@ -266,6 +266,7 @@ impl LogsWindow {
             }
             toolbar = toolbar.child(
                 button
+                    .debug_selector(|| id.to_owned())
                     .id(id)
                     .accessibility_id(id)
                     .role(Role::Button)

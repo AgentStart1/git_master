@@ -76,3 +76,6 @@ pub(crate) fn window_options(
         ..Default::default()
     }
 }
+
+#[cfg(test)]
+mod component_tests;

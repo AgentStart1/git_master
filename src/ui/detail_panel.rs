@@ -1,4 +1,5 @@
 use super::focus_visibility::KeyboardFocusStyle;
+use super::popup::WorkspaceOrigin;
 use gpui::prelude::FluentBuilder;
 use gpui::*;
 
@@ -130,6 +131,7 @@ impl GitMasterApp {
                     .child(
                         div()
                             .id("detail-change-workspace")
+                            .track_focus(&self.workspace_triggers[&WorkspaceOrigin::Failure])
                             .accessibility_id("detail-change-workspace")
                             .role(Role::Button)
                             .aria_label("切换工作区")
@@ -144,8 +146,8 @@ impl GitMasterApp {
                             .active(|s| s.bg(rgb(theme::palette().bg_overlay)))
                             .cursor_pointer()
                             .child("更换工作区")
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.workspace_menu_open = true;
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.open_workspace_menu(WorkspaceOrigin::Failure, window, cx);
                                 cx.notify();
                             })),
                     ),
@@ -192,6 +194,7 @@ impl GitMasterApp {
                         .child(
                             div()
                                 .id("empty-workspace-menu")
+                                .track_focus(&self.workspace_triggers[&WorkspaceOrigin::Empty])
                                 .accessibility_id("empty-workspace-menu")
                                 .role(Role::Button)
                                 .aria_label("工作区菜单")
@@ -204,8 +207,8 @@ impl GitMasterApp {
                                 } else {
                                     "更换目录"
                                 })
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.workspace_menu_open = true;
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.open_workspace_menu(WorkspaceOrigin::Empty, window, cx);
                                     cx.notify();
                                 }))
                                 .into_any_element(),

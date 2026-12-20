@@ -310,7 +310,7 @@ impl GitMasterApp {
             .collect::<Vec<_>>();
         let parent = self.parent_dir.clone();
         self.busy = true;
-        self.workspace_menu_open = false;
+        self.workspace_origin = None;
         self.set_status("正在读取批量切换预览…");
         cx.notify();
         let entity = cx.entity().downgrade();

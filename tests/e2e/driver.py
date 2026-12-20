@@ -59,7 +59,8 @@ class App:
             state.mkdir(exist_ok=True)
             attach(Path(tempfile.mkdtemp(dir=state)) / "old")
             state = link
-        self.proc = subprocess.Popen([str(binary), str(workspace)], env={**env, **(process_env or {}),
+        args = [str(binary)] if workspace is None else [str(binary), str(workspace)]
+        self.proc = subprocess.Popen(args, env={**env, **(process_env or {}),
             "GIT_CONFIG_GLOBAL": str(config), "GIT_CONFIG_NOSYSTEM": "1",
             "APPDATA": str(config_dir), "XDG_CONFIG_HOME": str(config_dir),
             "LOCALAPPDATA": str(state)},
@@ -71,7 +72,7 @@ class App:
             # Xvfb has no window manager to focus new windows. GPUI can keep an
             # unfocused window idle, so focus before waiting for painted controls.
             self.window_geometry()
-            if wait_scan:
+            if wait_scan and workspace is not None:
                 self.wait(lambda tree: (find(tree, "workspace-menu") or {}).get("text") == workspace.name and not tree["state"]["scanning"], "workspace scan")
         except BaseException:
             self.save_failure()

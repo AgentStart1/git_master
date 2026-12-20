@@ -13,7 +13,7 @@ fn workspace_poll_waits_for_mutations_reads_and_user_interactions() {
         },
         |app| app.branch_picker = Some(crate::ui::branch_filter::BranchPicker::Checkout),
         |app| app.open_context_menu(0, point(px(0.0), px(0.0))),
-        |app| app.workspace_menu_open = true,
+        |app| app.workspace_origin = Some(WorkspaceOrigin::Top),
         |app| app.remote_menu = Some("origin".into()),
         |app| app.remote_picker_open = true,
         |app| app.overview_ref_picker = true,

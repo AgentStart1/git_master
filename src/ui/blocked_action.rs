@@ -32,7 +32,10 @@ impl GitMasterApp {
         recovery: Recovery,
     ) {
         self.branch_picker = None;
-        self.workspace_menu_open = false;
+        // A pending operation can fail while the menu owns keyboard focus.
+        // Preserve its trigger for dismissal, never the disappearing menu item.
+        self.blocked_origin = self.workspace_trigger().cloned();
+        self.workspace_origin = None;
         self.close_context_menu();
         self.blocked_focus = None;
         self.blocked_action = Some(BlockedAction {
@@ -103,15 +106,7 @@ impl GitMasterApp {
             Recovery::Terminal(_) => "打开终端",
         };
         Some(
-            div()
-                .absolute()
-                .occlude()
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .inset_0()
-                .bg(rgba(0x00000055))
-                .flex()
-                .items_center()
-                .justify_center()
+            super::confirmation::modal_backdrop()
                 .child(
                     div()
                         .id("blocked-dialog")

@@ -7,6 +7,7 @@ use crate::models::{LogEntry, RepoDetail, RepoInfo, SubmoduleDetail};
 use crate::ui::commit_canvas::{
     CanvasInteraction, CommitCanvasLayout, CommitCanvasState, LogViewMode,
 };
+use crate::ui::popup::WorkspaceOrigin;
 use crate::ui::theme;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -63,7 +64,8 @@ pub struct GitMasterApp {
     pub repo_search: Option<Entity<crate::ui::text_input::TextInput>>,
     pub branch_search: Option<Entity<crate::ui::text_input::TextInput>>,
     pub repo_filter: crate::ui::workspace_controls::RepoFilter,
-    pub workspace_menu_open: bool,
+    pub workspace_origin: Option<WorkspaceOrigin>,
+    pub workspace_triggers: HashMap<WorkspaceOrigin, FocusHandle>,
     pub remote_menu: Option<String>,
     pub remote_picker_open: bool,
     pub overview_reference: Option<String>,
@@ -149,7 +151,8 @@ impl GitMasterApp {
             repo_search: None,
             branch_search: None,
             repo_filter: Default::default(),
-            workspace_menu_open: false,
+            workspace_origin: None,
+            workspace_triggers: HashMap::new(),
             remote_menu: None,
             remote_picker_open: false,
             overview_reference: None,
@@ -566,14 +569,28 @@ impl Render for GitMasterApp {
         use crate::ui::semantics::background;
         let modal = self.blocked_action.is_some() || window.has_active_prompt();
         if self.blocked_action.is_some() && self.blocked_focus.is_none() {
-            self.blocked_origin = window.focused(cx);
+            if self.blocked_origin.is_none() {
+                self.blocked_origin = window.focused(cx);
+            }
             let buttons = [cx.focus_handle(), cx.focus_handle()];
             window.focus(&buttons[0], cx);
             self.blocked_focus = Some(buttons);
         } else if self.blocked_action.is_none() && self.blocked_focus.take().is_some() {
             if let Some(origin) = self.blocked_origin.take() {
-                window.focus(&origin, cx);
+                if origin.is_rendered(window) {
+                    window.focus(&origin, cx);
+                } else {
+                    window.focus(
+                        &self.popup_focus[&crate::ui::popup::PopupKind::Workspace],
+                        cx,
+                    );
+                }
             }
+        }
+        for origin in [WorkspaceOrigin::Empty, WorkspaceOrigin::Failure] {
+            self.workspace_triggers
+                .entry(origin)
+                .or_insert_with(|| cx.focus_handle());
         }
         self.workspace_items
             .resize_with(4 + self.recent_workspaces.len(), || cx.focus_handle());

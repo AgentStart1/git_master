@@ -325,6 +325,7 @@ mod tests {
             path: "/repos/original".into(),
             branch: "original-branch".into(),
         };
+        app.workspace_origin = Some(super::super::popup::WorkspaceOrigin::Failure);
         app.show_blocked(
             target.clone(),
             "Push failed",
@@ -332,6 +333,7 @@ mod tests {
             "Review changes",
             super::super::blocked_action::Recovery::Changes,
         );
+        assert!(app.workspace_origin.is_none());
         let blocked = app.blocked_action.unwrap();
         assert_eq!(blocked.target, target);
         assert_eq!(blocked.fields[0].1, target.path.display().to_string());

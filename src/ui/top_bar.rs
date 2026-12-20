@@ -43,7 +43,7 @@ impl GitMasterApp {
             && !self.history_host.is_loading()
             && self.branch_picker.is_none()
             && self.context_menu.is_none()
-            && !self.workspace_menu_open
+            && self.workspace_origin.is_none()
             && self.remote_menu.is_none()
             && !self.remote_picker_open
             && !self.overview_ref_picker
@@ -504,12 +504,15 @@ impl GitMasterApp {
                                 .child(dir_label)
                                 .child(icon("chevron-down", 16.0))
                                 .disclosure(
-                                    self.workspace_menu_open,
+                                    self.workspace_origin.is_some(),
                                     cx,
                                     |this, open, window, cx| {
                                         if open {
-                                            this.workspace_menu_open = true;
-                                            window.focus(&this.workspace_items[0], cx);
+                                            this.open_workspace_menu(
+                                                super::popup::WorkspaceOrigin::Top,
+                                                window,
+                                                cx,
+                                            );
                                         } else {
                                             this.close_popup(
                                                 super::popup::PopupKind::Workspace,
@@ -523,7 +526,8 @@ impl GitMasterApp {
                                 .into_any_element(),
                         )
                         .children(
-                            self.workspace_menu_open
+                            self.workspace_origin
+                                .is_some()
                                 .then(|| deferred(popup.observe(menu))),
                         ),
                     cx,

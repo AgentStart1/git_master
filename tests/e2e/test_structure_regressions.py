@@ -108,7 +108,11 @@ def test_same_workspace_rescan_keeps_pending_read_owned_after_reindex(app_factor
 
 
 @pytest.mark.p1
-def test_failed_push_after_navigation_recovers_original_repository(app_factory, isolated_git, gate):
+@pytest.mark.parametrize("menu_open", [False, True])
+def test_failed_push_after_navigation_recovers_original_repository(app_factory, isolated_git, gate, menu_open):
+    from test_accessibility import activate
+    from test_modal_access import focus_id
+
     root, repo, _, _ = remote_fixture(isolated_git)
     other = make_repo(root / "second")
     git(other, "checkout", "-b", "other-branch")
@@ -123,14 +127,23 @@ def test_failed_push_after_navigation_recovers_original_repository(app_factory, 
     app.click("log-remote-origin-push", await_operation=False)
     gate.entered()
     select_while_busy(app, 1, other)
+    if menu_open:
+        activate(app)
+        app.click("workspace-menu")
+        wait_for(lambda: focus_id(app) == "change-dir-btn", description="menu during push")
     gate.release()
     tree = app.wait(lambda t: not t["state"]["busy"] and find(t, "blocked-dialog"), "original push failure shown")
     context = text(find(tree, "blocked-dialog"))
     assert str(repo) in context and "other-branch" not in context
     assert Path(tree["state"]["path"]).resolve() == other.resolve()
+    if menu_open:
+        assert focus_id(app) == "blocked-close"
     app.click("blocked-recover", await_operation=False)
     app.wait(lambda t: app.idle(t) and t["state"]["tab"] == "change" and t["state"].get("path") and Path(t["state"]["path"]).resolve() == repo.resolve(), "recovery navigates to original repository")
     assert "original-only.txt" in text(find(app.tree(), "worktree-content"))
+    if menu_open:
+        assert not find(app.tree(), "workspace-menu-popup")
+        assert focus_id(app) == "workspace-menu"
 
 
 @pytest.mark.p1

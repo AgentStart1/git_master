@@ -270,75 +270,81 @@ impl Render for Confirmation {
                 button.into_any_element()
             })
             .collect::<Vec<_>>();
-        div()
-            .size_full()
-            .absolute()
-            .top_0()
-            .left_0()
-            .bg(rgba(0x00000055))
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(
-                div()
-                    .id("confirmation")
-                    .role(Role::AlertDialog)
-                    .accessibility_id("confirmation")
-                    .aria_label(self.description.message.clone())
-                    .w(px(width.min(viewport_width - 40.0)))
-                    .p(px(24.0))
-                    .rounded(px(6.0))
-                    .border_1()
-                    .border_color(rgb(p.border))
-                    .shadow_lg()
-                    .bg(rgb(p.bg_base))
-                    .text_color(rgb(p.text_primary))
-                    .font_family("Segoe UI")
-                    .text_size(px(16.0))
-                    .flex()
-                    .flex_col()
-                    .gap(px(24.0))
-                    .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
-                        match event.keystroke.key.as_str() {
-                            "escape" => this.answer(0, cx),
-                            "tab" | "left" | "right" => {
-                                let current = this
-                                    .focus
-                                    .iter()
-                                    .position(|f| f.is_focused(window))
-                                    .unwrap_or(0);
-                                let n = this.focus.len();
-                                let backwards = event.keystroke.key == "left"
-                                    || event.keystroke.modifiers.shift;
-                                window.focus(
-                                    &this.focus[(current + if backwards { n - 1 } else { 1 }) % n],
-                                    cx,
-                                );
-                                cx.notify();
-                            }
-                            _ => return,
+        modal_backdrop().child(
+            div()
+                .id("confirmation")
+                .role(Role::AlertDialog)
+                .accessibility_id("confirmation")
+                .aria_label(self.description.message.clone())
+                .w(px(width.min(viewport_width - 40.0)))
+                .p(px(24.0))
+                .rounded(px(6.0))
+                .border_1()
+                .border_color(rgb(p.border))
+                .shadow_lg()
+                .bg(rgb(p.bg_base))
+                .text_color(rgb(p.text_primary))
+                .font_family("Segoe UI")
+                .text_size(px(16.0))
+                .flex()
+                .flex_col()
+                .gap(px(24.0))
+                .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                    match event.keystroke.key.as_str() {
+                        "escape" => this.answer(0, cx),
+                        "tab" | "left" | "right" => {
+                            let current = this
+                                .focus
+                                .iter()
+                                .position(|f| f.is_focused(window))
+                                .unwrap_or(0);
+                            let n = this.focus.len();
+                            let backwards =
+                                event.keystroke.key == "left" || event.keystroke.modifiers.shift;
+                            window.focus(
+                                &this.focus[(current + if backwards { n - 1 } else { 1 }) % n],
+                                cx,
+                            );
+                            cx.notify();
                         }
-                        cx.stop_propagation();
-                    }))
-                    .child(
-                        div()
-                            .flex()
-                            .items_start()
-                            .gap(px(14.0))
-                            .pb(px(20.0))
-                            .border_b_1()
-                            .border_color(rgb(p.border))
-                            .child(icon(icon_name, 26.0))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .text_size(px(23.0))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child(self.description.message.clone()),
-                            ),
-                    )
-                    .child(body)
-                    .child(div().flex().gap(px(16.0)).pt(px(8.0)).children(buttons)),
-            )
+                        _ => return,
+                    }
+                    cx.stop_propagation();
+                }))
+                .child(
+                    div()
+                        .flex()
+                        .items_start()
+                        .gap(px(14.0))
+                        .pb(px(20.0))
+                        .border_b_1()
+                        .border_color(rgb(p.border))
+                        .child(icon(icon_name, 26.0))
+                        .child(
+                            div()
+                                .flex_1()
+                                .text_size(px(23.0))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(self.description.message.clone()),
+                        ),
+                )
+                .child(body)
+                .child(div().flex().gap(px(16.0)).pt(px(8.0)).children(buttons)),
+        )
     }
+}
+
+/// Hiding background accessibility nodes does not remove pointer hit targets.
+pub(super) fn modal_backdrop() -> Div {
+    div()
+        .absolute()
+        .inset_0()
+        .occlude()
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+        .on_scroll(|_, _, cx| cx.stop_propagation())
+        .bg(rgba(0x00000055))
+        .flex()
+        .items_center()
+        .justify_center()
 }

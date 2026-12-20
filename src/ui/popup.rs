@@ -3,6 +3,13 @@ use crate::app_state::GitMasterApp;
 use gpui::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum WorkspaceOrigin {
+    Top,
+    Empty,
+    Failure,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PopupKind {
     Workspace,
     Remote,
@@ -18,7 +25,7 @@ impl PopupKind {
     ];
     fn is_open(self, app: &GitMasterApp) -> bool {
         match self {
-            Self::Workspace => app.workspace_menu_open,
+            Self::Workspace => app.workspace_origin.is_some(),
             Self::Remote => app.remote_menu.is_some(),
             Self::RemotePicker => app.remote_picker_open,
             Self::Reference => app.overview_ref_picker,
@@ -26,7 +33,7 @@ impl PopupKind {
     }
     fn close(self, app: &mut GitMasterApp) {
         match self {
-            Self::Workspace => app.workspace_menu_open = false,
+            Self::Workspace => app.workspace_origin = None,
             Self::Remote => app.remote_menu = None,
             Self::RemotePicker => app.remote_picker_open = false,
             Self::Reference => app.overview_ref_picker = false,
@@ -60,7 +67,12 @@ impl PopupBoundary {
                             .get()
                             .is_some_and(|bounds| bounds.contains(&event.position))
                     {
-                        this.close_popup(kind, window, cx);
+                        if kind == PopupKind::Workspace {
+                            // Leave focus to the control receiving the pointer.
+                            kind.close(this);
+                        } else {
+                            this.close_popup(kind, window, cx);
+                        }
                         cx.notify();
                     }
                 }),
@@ -75,6 +87,25 @@ impl PopupBoundary {
     }
 }
 impl GitMasterApp {
+    pub(super) fn workspace_trigger(&self) -> Option<&FocusHandle> {
+        match self.workspace_origin? {
+            WorkspaceOrigin::Top => self.popup_focus.get(&PopupKind::Workspace),
+            source => self.workspace_triggers.get(&source),
+        }
+    }
+
+    pub(super) fn open_workspace_menu(
+        &mut self,
+        origin: WorkspaceOrigin,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        if self.workspace_origin.is_none() {
+            self.workspace_origin = Some(origin);
+            window.focus(&self.workspace_items[0], cx);
+        }
+    }
+
     pub(crate) fn dismiss_open_popup(&mut self, window: &mut Window, cx: &mut App) -> bool {
         let Some(kind) = PopupKind::ALL.into_iter().find(|kind| kind.is_open(self)) else {
             return false;
@@ -83,7 +114,13 @@ impl GitMasterApp {
         true
     }
     pub(super) fn close_popup(&mut self, kind: PopupKind, window: &mut Window, cx: &mut App) {
-        if let Some(focus) = self.popup_focus.get(&kind) {
+        let origin = if kind == PopupKind::Workspace {
+            self.workspace_trigger()
+                .filter(|focus| focus.is_rendered(window))
+        } else {
+            None
+        };
+        if let Some(focus) = origin.or_else(|| self.popup_focus.get(&kind)) {
             window.focus(focus, cx);
         }
         kind.close(self);

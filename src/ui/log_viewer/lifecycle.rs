@@ -147,6 +147,10 @@ impl LogsWindow {
             last_refresh: None,
             #[cfg(test)]
             completed_reads: 0,
+            #[cfg(test)]
+            poll_ticks: 0,
+            #[cfg(test)]
+            delivery: None,
             close_subscription: Some(close_subscription),
             file_prompt_task: None,
             poll_task: None,
@@ -165,6 +169,10 @@ impl LogsWindow {
                     .await;
                 if entity
                     .update(cx, |this, cx| {
+                        #[cfg(test)]
+                        {
+                            this.poll_ticks += 1;
+                        }
                         this.refresh(false, cx);
                     })
                     .is_err()
@@ -182,6 +190,12 @@ mod tests {
     use gpui::{AppContext, Empty, Entity, TestAppContext};
 
     // Window handles are non-owning IDs. These tests exercise the handoff without a desktop.
+    fn hold(view: &mut LogsWindow) -> futures_channel::oneshot::Sender<()> {
+        let (send, receive) = futures_channel::oneshot::channel();
+        assert!(view.delivery.replace(receive).is_none());
+        send
+    }
+
     fn handle(id: u64) -> WindowHandle<LogsWindow> {
         WindowHandle::new(id.into())
     }
@@ -578,6 +592,272 @@ mod tests {
         assert!(cx.windows().is_empty());
     }
 
+    fn second(cx: &mut TestAppContext) {
+        cx.executor()
+            .advance_clock(std::time::Duration::from_secs(1));
+        cx.run_until_parked();
+    }
+
+    #[gpui::test]
+    fn busy_timer_merges_three_requests_and_preserves_both_results(cx: &mut TestAppContext) {
+        cx.skip_drawing();
+        for fail in [false, true] {
+            let parent = cx.new(|_| GitMasterApp::new());
+            parent.update(cx, GitMasterApp::open_logs);
+            let window = finish_open(&parent, cx);
+            cx.run_until_parked();
+            let logs = window.entity(cx).unwrap();
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("today");
+            std::fs::write(&path, "baseline").unwrap();
+            logs.update(cx, |v, cx| {
+                v.selected_file = Some(path.clone());
+                v.refresh(true, cx)
+            });
+            cx.run_until_parked();
+            if fail {
+                std::fs::remove_file(&path).unwrap();
+                std::fs::create_dir(&path).unwrap();
+            } else {
+                std::fs::write(&path, "first").unwrap();
+            }
+            let (b, ticks, first) =
+                logs.update(cx, |v, _| (v.completed_reads, v.poll_ticks, hold(v)));
+            second(cx);
+            let queued = logs.update(cx, |v, cx| {
+                assert!(v.delivery.is_none());
+                assert!(v.reading && !v.reading_manually && v.viewer.following);
+                for _ in 0..3 {
+                    v.refresh(true, cx);
+                }
+                hold(v)
+            });
+            for n in 2..=3 {
+                second(cx);
+                logs.read_with(cx, |v, _| {
+                    assert_eq!(
+                        (v.poll_ticks, v.revision, v.completed_reads),
+                        (ticks + n, b + 1, b)
+                    );
+                    assert!(v.reading && !v.reading_manually && v.manual_requested);
+                    assert!(v.delivery.is_some());
+                });
+            }
+            if !fail {
+                std::fs::write(&path, "second").unwrap();
+            }
+            first.send(()).unwrap();
+            cx.run_until_parked();
+            logs.update(cx, |v, _| {
+                assert_eq!((v.revision, v.completed_reads), (b + 2, b + 1));
+                assert!(
+                    v.reading && v.reading_manually && !v.manual_requested && v.delivery.is_none()
+                );
+                assert!(v.last_refresh.as_ref().unwrap().starts_with("自动读取 "));
+                assert_eq!(v.viewer.refresh_error.is_some(), fail);
+                assert_eq!(
+                    v.viewer.state.display_text(),
+                    if fail { "baseline" } else { "first" }
+                );
+                v.viewer.following = false;
+            });
+            if fail {
+                std::fs::remove_dir(&path).unwrap();
+            }
+            std::fs::write(&path, "recovery").unwrap();
+            queued.send(()).unwrap();
+            cx.run_until_parked();
+            logs.read_with(cx, |v, _| {
+                assert_eq!((v.revision, v.completed_reads), (b + 2, b + 2));
+                assert!(!v.reading && !v.manual_requested);
+                assert!(v.last_refresh.as_ref().unwrap().starts_with("手动刷新 "));
+                assert_eq!(v.viewer.refresh_error.is_some(), fail);
+                assert_eq!(
+                    v.viewer.state.display_text(),
+                    if fail { "baseline" } else { "first" }
+                );
+                assert_eq!(
+                    v.viewer.pending.as_ref().map(|s| s.text.as_str()),
+                    (!fail).then_some("second")
+                );
+            });
+            second(cx);
+            logs.read_with(cx, |v, _| {
+                assert_eq!(v.completed_reads, b + 3);
+                assert!(v.viewer.refresh_error.is_none());
+                assert_eq!(v.viewer.pending.as_ref().unwrap().text, "recovery");
+            });
+            window.update(cx, |_, w, _| w.remove_window()).unwrap();
+            cx.run_until_parked();
+        }
+    }
+
+    #[gpui::test]
+    fn close_discards_captured_result_after_reopen(cx: &mut TestAppContext) {
+        cx.skip_drawing();
+        let parent = cx.new(|_| GitMasterApp::new());
+        parent.update(cx, GitMasterApp::open_logs);
+        let old = finish_open(&parent, cx);
+        cx.run_until_parked();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("today");
+        std::fs::write(&path, "closed").unwrap();
+        let retained = old.entity(cx).unwrap();
+        let (b, send) = retained.update(cx, |v, cx| {
+            let send = hold(v);
+            v.selected_file = Some(path.clone());
+            v.refresh(false, cx);
+            (v.completed_reads, send)
+        });
+        cx.run_until_parked();
+        assert!(!send.is_canceled());
+        old.update(cx, |_, w, _| w.remove_window()).unwrap();
+        cx.run_until_parked();
+        parent.update(cx, GitMasterApp::open_logs);
+        let new = finish_open(&parent, cx);
+        assert_ne!(old, new);
+        cx.run_until_parked();
+        std::fs::write(&path, "new").unwrap();
+        let current = new.entity(cx).unwrap();
+        current.update(cx, |v, cx| {
+            v.selected_file = Some(path);
+            v.refresh(false, cx)
+        });
+        cx.run_until_parked();
+        let start = current.update(cx, |v, _| {
+            assert_eq!(v.viewer.state.display_text(), "new");
+            v.viewer.following = false;
+            v.completed_reads
+        });
+        assert!(send.send(()).is_err(), "closed receiver must be cancelled");
+        for n in 1..=2 {
+            second(cx);
+            assert_eq!(retained.read_with(cx, |v, _| v.completed_reads), b);
+            assert_eq!(finish_open(&parent, cx), new);
+            current.read_with(cx, |v, _| {
+                assert_eq!(v.completed_reads, start + n);
+                assert_eq!(v.viewer.state.display_text(), "new");
+                assert!(!v.viewer.following && v.viewer.pending.is_none());
+            });
+        }
+        new.update(cx, |_, w, _| w.remove_window()).unwrap();
+    }
+
+    #[gpui::test]
+    fn paused_frames_survive_polling_reflow_and_reversed_scroll(cx: &mut TestAppContext) {
+        use gpui::{ScrollDelta, ScrollEvent, point, px, size};
+        let parent = cx.new(|_| GitMasterApp::new());
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("today");
+        let body = (0..100)
+            .map(|i| format!("{i} {}", "word ".repeat(85)))
+            .collect::<Vec<_>>()
+            .join("\n");
+        std::fs::write(&path, &body).unwrap();
+        let (logs, w) = cx.add_window_view(|window, cx| {
+            let mut v = LogsWindow::new(
+                window.window_handle().window_id(),
+                parent.downgrade(),
+                1,
+                cx,
+            );
+            v.selected_file = Some(path.clone());
+            v.start_polling(cx);
+            v.viewer.following = false;
+            v
+        });
+        w.simulate_resize(size(px(600.), px(650.)));
+        w.run_until_parked();
+        let center = logs.read_with(w, |v, _| v.scroll.viewport_bounds().center());
+        let wheel = |y| ScrollEvent {
+            position: center,
+            delta: ScrollDelta::Pixels(point(px(0.), px(y))),
+            ..Default::default()
+        };
+        w.simulate_event(wheel(-72.));
+        w.run_until_parked();
+        let first = logs.update(w, |v, _| hold(v));
+        for n in 1..=2 {
+            second(w);
+            logs.read_with(w, |v, _| {
+                assert_eq!((v.poll_ticks, v.completed_reads), (n, 1));
+                assert!(!v.viewer.following && v.scroll.logical_scroll_top().item_ix < 5);
+            });
+        }
+        let position = |v: &LogsWindow| {
+            let top = v.scroll.logical_scroll_top();
+            let h = v.scroll.bounds_for_item(top.item_ix).unwrap().size.height;
+            assert!(h > px(0.));
+            (top.item_ix, top.offset_in_item / h, h)
+        };
+        let initial = logs.read_with(w, |v, _| position(v));
+        assert!(initial.1 > 0.);
+        for width in [1100., 600., 850.] {
+            let frame = logs.read_with(w, |v, _| v.frame_revision);
+            w.simulate_resize(size(px(width), px(650.)));
+            w.run_until_parked();
+            logs.read_with(w, |v, _| {
+                assert!(v.frame_revision > frame && !v.viewer.following);
+                assert_eq!(v.completed_reads, 1);
+                let current = position(v);
+                assert_eq!(current.0, initial.0);
+                assert!((current.1 - initial.1).abs() <= px(19.2) / current.2 + 0.03);
+                if width == 1100. {
+                    assert!(current.2 < initial.2);
+                }
+            });
+        }
+        let inputs = logs.read_with(w, |v, _| v.input_revision);
+        for delta in [-12., 80., -12., 80.] {
+            w.simulate_event(wheel(delta));
+        }
+        w.run_until_parked();
+        let anchor = logs.read_with(w, |v, _| {
+            assert_eq!(v.input_revision, inputs + 4);
+            assert!(!v.viewer.following && v.pending_end_check.is_none());
+            position(v)
+        });
+        std::fs::write(&path, "second").unwrap();
+        first.send(()).unwrap();
+        w.run_until_parked();
+        for n in 2..=3 {
+            if n == 3 {
+                second(w);
+            }
+            logs.read_with(w, |v, _| {
+                assert_eq!(v.completed_reads, n);
+                assert_eq!(position(v), anchor);
+                assert!(!v.viewer.following);
+                assert_eq!(v.viewer.state.display_text(), body);
+                assert_eq!(
+                    v.viewer.pending.as_ref().map(|s| s.text.as_str()),
+                    (n == 3).then_some("second")
+                );
+            });
+        }
+        std::fs::write(&path, &body).unwrap();
+        logs.update(w, |v, cx| {
+            v.viewer.resume();
+            v.refresh(false, cx);
+        });
+        w.run_until_parked();
+        for width in [600., 1100., 750.] {
+            let frame = logs.read_with(w, |v, _| v.frame_revision);
+            w.simulate_resize(size(px(width), px(450.)));
+            w.run_until_parked();
+            logs.read_with(w, |v, _| {
+                assert!(v.frame_revision > frame && v.viewer.following);
+                assert_eq!(v.completed_reads, 4);
+                let viewport = v.scroll.viewport_bounds();
+                let tail = v.tail_bounds.get().expect("last row painted");
+                assert!(
+                    tail.bottom() > viewport.top() && tail.bottom() <= viewport.bottom() + px(0.5)
+                );
+            });
+        }
+        w.update(|w, _| w.remove_window());
+    }
+
     #[gpui::test]
     fn rotation_first_frame_and_resume(cx: &mut TestAppContext) {
         use crate::log_viewer::State;
@@ -607,23 +887,14 @@ mod tests {
                     )
                 });
                 window.simulate_accessibility_activation();
-                logs.update(window, |view, cx| {
+                let release = logs.update(window, |view, cx| {
+                    let release = hold(view);
                     view.selected_file = Some(path.clone());
                     view.refresh(false, cx);
+                    release
                 });
                 window.run_until_parked();
-                logs.read_with(window, |view, _| {
-                    let State::Ready(snapshot) = &view.viewer.state else {
-                        panic!("no initial snapshot")
-                    };
-                    assert_eq!(view.completed_reads, 1);
-                    assert!(snapshot.truncated && snapshot.rows.len() >= 1000);
-                    assert_eq!(snapshot.text, expected.trim_end());
-                });
-                let toggle = window.debug_bounds("logs-follow").unwrap().center();
-                if paused {
-                    window.simulate_click(toggle, Default::default());
-                }
+                assert_eq!(logs.read_with(window, |v, _| v.completed_reads), 0);
                 let next = "NEW\nFINAL";
                 let mut destination = path.clone();
                 match mode {
@@ -638,6 +909,20 @@ mod tests {
                 }
                 if mode != "replace" {
                     std::fs::write(&destination, next).unwrap();
+                }
+                release.send(()).unwrap();
+                window.run_until_parked();
+                logs.read_with(window, |view, _| {
+                    let State::Ready(snapshot) = &view.viewer.state else {
+                        panic!("no initial snapshot")
+                    };
+                    assert_eq!(view.completed_reads, 1);
+                    assert!(snapshot.truncated && snapshot.rows.len() >= 1000);
+                    assert_eq!(snapshot.text, expected.trim_end());
+                });
+                let toggle = window.debug_bounds("logs-follow").unwrap().center();
+                if paused {
+                    window.simulate_click(toggle, Default::default());
                 }
                 logs.update(window, |view, cx| {
                     view.selected_file = Some(destination.clone());
@@ -722,7 +1007,13 @@ mod tests {
             std::fs::write(path, data).unwrap();
             read(window);
             for _ in 0..3 {
+                let frame = logs.update(window, |v, cx| {
+                    cx.notify();
+                    v.frame_revision
+                });
+                window.run_until_parked();
                 logs.read_with(window, |v, _| {
+                    assert!(v.frame_revision > frame);
                     assert_eq!(v.completed_reads, before + 1);
                     assert!(v.viewer.refresh_error.is_none() && !v.reading);
                 });

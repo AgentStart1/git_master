@@ -4,7 +4,7 @@ import uuid
 import pytest
 from driver import find
 from test_logs import (setup, open_logs, ready, log_path, log_state,
-                       scroll_up_and_pause, settled_paused_scroll, anchor, assert_same_anchor, end_visible)
+                       scroll_up_and_pause, settled_paused_scroll, anchor, assert_same_anchor, end_visible, tail_inside)
 from test_task_status import screenshot
 
 
@@ -26,7 +26,7 @@ def tail_visible(tree):
     if not viewport or not tail or not tail.get("bounds"):
         return False
     a, b = viewport["bounds"], tail["bounds"]
-    return b["height"] > 0 and a["y"] < b["y"] + b["height"] <= a["y"] + a["height"] + 1
+    return tail_inside(a, b, tree["scale"])
 
 
 def top(tree):
@@ -103,7 +103,7 @@ def test_paused_wrapped_row_keeps_reading_fraction_across_width_changes(
             current = top(tree)
             assert not log_state(tree)["following"]
             assert current[:2] == original[:2], "resizing must not skip the row being read"
-            assert abs(current[2] - original[2]) <= 19.2 / current[3] + 0.03
+            assert abs(current[2] - original[2]) <= 19.2 * logs.scale() / current[3] + 0.03
             if width == 1100:
                 assert current[3] < original[3], "the original wrapped row must actually reflow"
     screenshot(logs, "paused-wide-wrapped-row.png")

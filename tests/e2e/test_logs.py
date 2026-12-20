@@ -35,6 +35,7 @@ def open_logs(app):
         value = stable_view(logs.probe, **options)
         # Capture the observation handed to the assertion, not a later failure-time read.
         if value and find(value, "logs-panel"):
+            value["scale"] = logs.scale()
             state = log_state(value)
             body = find(value, "logs-content")["text"].encode()
             record = {key: state[key] for key in ("completed", "truncated", "pending",
@@ -203,13 +204,18 @@ def settled_paused_scroll(logs, *, position=anchor):
     return logs.wait(settled, "native wheel batch settled before log update", settling=True)
 
 
+def tail_inside(viewport, row, scale, minimum=0):
+    # Native rectangles are screen pixels. Compare in GPUI logical units.
+    bottom = (row["y"] + row["height"] - viewport["y"]) / scale
+    return row["height"] > 0 and 0 < bottom and minimum <= bottom <= viewport["height"] / scale + 0.5
+
+
 def end_visible(tree):
     panel, last = find(tree, "logs-viewport"), find(tree, "logs-end")
     if not panel or not last or not last.get("bounds"):
         return False
     a, b = panel["bounds"], last["bounds"]
-    bottom = b["y"] + b["height"]
-    return b["height"] > 0 and bottom >= a["y"] + 19.2 and bottom <= a["y"] + a["height"] + 0.5
+    return tail_inside(a, b, tree["scale"], 19.2)
 
 
 @pytest.mark.p1

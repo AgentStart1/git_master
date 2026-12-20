@@ -1,0 +1,27 @@
+"""Independent expectations for the first completion and painted viewport."""
+import pytest
+from test_log_rotation import assert_result
+from test_logs import tail_inside
+
+
+@pytest.mark.parametrize("scale", [1, 1.25, 1.5, 2])
+def test_physical_tail_rounding_and_minimum_visible_height(scale):
+    viewport = dict(y=30, height=100 * scale)
+    row = dict(y=30 + 80 * scale, height=20 * scale)
+    assert tail_inside(viewport, row, scale, 19.2)
+    row["height"] += 1
+    assert tail_inside(viewport, row, scale) == (scale == 2)
+    row.update(y=30, height=19 * scale)
+    assert tail_inside(viewport, row, scale)
+    assert not tail_inside(viewport, row, scale, 19.2)
+
+
+@pytest.mark.parametrize("wrong", [
+    dict(path="other"), dict(text="new"), dict(truncated=False), dict(pending=False), dict(error=True),
+])
+def test_wrong_paused_first_result_rejected_even_if_next_is_correct(tmp_path, wrong):
+    path = tmp_path / "old.log"
+    good = dict(path=str(path), text="old", truncated=True, pending=True, error=False)
+    with pytest.raises(AssertionError):
+        assert_result({**good, **wrong}, path, "old", truncated=True, pending=True)
+    assert_result(good, path, "old", truncated=True, pending=True)

@@ -1893,6 +1893,7 @@ dependencies = [
  "accesskit",
  "anyhow",
  "chrono",
+ "futures-channel",
  "git2",
  "gpui",
  "gpui_platform",

@@ -27,6 +27,10 @@ pub struct LogsWindow {
     last_refresh: Option<String>,
     #[cfg(test)]
     completed_reads: u64,
+    #[cfg(test)]
+    poll_ticks: u64,
+    #[cfg(test)]
+    delivery: Option<futures_channel::oneshot::Receiver<()>>,
     close_subscription: Option<Subscription>,
     file_prompt_task: Option<Task<()>>,
     poll_task: Option<Task<()>>,
@@ -81,6 +85,8 @@ impl LogsWindow {
         self.revision += 1;
         let revision = self.revision;
 
+        #[cfg(test)]
+        let delivery = self.delivery.take();
         let selected = self.selected_file.clone();
         self.task = Some(cx.spawn(async move |entity, cx| {
             let result = cx
@@ -93,6 +99,11 @@ impl LogsWindow {
                     }
                 })
                 .await;
+            // Tests can hold a real filesystem result before foreground delivery.
+            #[cfg(test)]
+            if let Some(delivery) = delivery {
+                delivery.await.unwrap();
+            }
             entity
                 .update(cx, |this, cx| {
                     if this.revision != revision {

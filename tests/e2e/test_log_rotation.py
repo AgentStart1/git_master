@@ -26,6 +26,14 @@ def baseline_refresh(logs):
     return probe.fresh_auto(error=False)
 
 
+def assert_result(read, path, body, *, truncated, pending=False):
+    assert not read["error"]
+    assert Path(read["path"]).resolve() == path
+    assert read["text"] == body
+    assert read["truncated"] is truncated
+    assert read["pending"] is pending
+
+
 def next_result(logs, before):
     probe = logs.probe
     probe.expect("自动读取", number=before + 1, newer_than=before, error=False)
@@ -74,7 +82,16 @@ def test_rotation_replaces_the_tail_and_preserves_follow_mode(
     # tail and painted rows without making desktop rendering race a one-second poll.
     path.write_bytes(old)
     tree = published(logs, f"OLD_{prefix}_2999")
-    assert find(tree, "logs-content")["text"].endswith("中" * 50)
+    retained = []
+    size = 0
+    for line in reversed(old.splitlines(keepends=True)[-2000:]):
+        if size + len(line) > 256 * 1024:
+            break
+        retained.append(line)
+        size += len(line)
+    expected_old = b"".join(reversed(retained)).decode().rstrip("\n")
+    assert find(tree, "logs-content")["text"] == expected_old
+    assert expected_old.endswith("中" * 50)
     logs.wait(end_visible, "old truncated tail is followed")
     assert log_state(tree)["truncated"]
     assert log_state(tree)["display_rows"] >= 1000
@@ -84,6 +101,9 @@ def test_rotation_replaces_the_tail_and_preserves_follow_mode(
     original = find(tree, "logs-content")["text"]
     original_anchor = anchor(tree)
     baseline = baseline_refresh(logs)
+    before = logs.probe.read()
+    assert before["stamp"] == ("自动读取", baseline)
+    assert_result(before, path, expected_old, truncated=True)
     replacement = f"NEW_{prefix}\nFINAL_{prefix}"
     destination = path
     if mode == "rename":
@@ -105,13 +125,13 @@ def test_rotation_replaces_the_tail_and_preserves_follow_mode(
             baseline = read["stamp"][1]
             if read["pending"] or Path(read["path"]).resolve() == destination:
                 break
-            assert read["text"] == original
+            assert_result(read, path, expected_old, truncated=True)
         else:
             pytest.fail("midnight rotation was not observed")
     else:
         read = next_result(logs, baseline)
-    assert read["text"] == (original if paused else replacement)
-    assert read["pending"] == paused
+    assert_result(read, path if paused else destination, expected_old if paused else replacement,
+                  truncated=paused, pending=paused)
     tree = stable(logs, read)
     if paused:
         assert not log_state(tree)["following"]
@@ -138,6 +158,9 @@ def test_missing_daily_file_then_automatic_writer_recovers(app_factory, isolated
     path = log_path(app, tree)
     old = path.read_bytes()
     baseline = baseline_refresh(logs)
+    before = logs.probe.read()
+    assert before["stamp"] == ("自动读取", baseline)
+    assert_result(before, path, find(tree, "logs-content")["text"], truncated=False)
     if mode == "new-year":
         assert path.name == "operations-2030-12-31.log"
         yesterday = path
@@ -154,9 +177,11 @@ def test_missing_daily_file_then_automatic_writer_recovers(app_factory, isolated
         if Path(read["path"]).resolve() == today:
             break
         assert mode == "new-year" and Path(read["path"]).resolve() == yesterday
+        assert_result(read, yesterday, before["text"], truncated=False)
         assert "Application started" in read["text"]
     else:
         pytest.fail("missing daily file not selected")
+    assert_result(read, today, "No logs recorded today.", truncated=False)
     tree = stable(logs, read)
     assert log_path(app, tree) == today
     assert find(tree, "logs-content")["text"] == "No logs recorded today."
@@ -195,7 +220,7 @@ def test_oversized_final_entry_remains_readable_and_followed(
     # Independently compute the exact suffix on UTF-8 scalar boundaries.
     expected = data.encode("utf-8")[-256 * 1024:].decode("utf-8", errors="ignore").rstrip("\n")
     read = next_result(logs, baseline)
-    assert read["text"] == expected and read["truncated"]
+    assert_result(read, path, expected, truncated=True)
     tree = stable(logs, read)
     assert find(tree, "logs-content")["text"] == expected
     assert log_state(tree)["truncated"]

@@ -114,6 +114,7 @@ def test_anchor_requires_continuous_two_seconds(monkeypatch, gap):
             sample = frame()
             sample["logs-row-0"]["description"] = ""
             tree = log_view.assemble(sample, stamp(i + 1), DISPLAY)
+            tree["scale"] = 1
             if i == 1:
                 if gap == "interrupt":
                     probe.interruptions += 1
@@ -244,5 +245,7 @@ def test_atspi_withdrawal_discards_frame_and_reacquires_both_lists(monkeypatch):
     with pytest.raises(log_view.InterruptedView, match="removed"):
         log_view.stable_view(probe)
     assert probe.interruptions == 1 and probe.events[0][1]["stage"] == "geometry"
-    assert logs.end_visible(log_view.stable_view(probe))
+    tree = log_view.stable_view(probe)
+    tree["scale"] = 1
+    assert logs.end_visible(tree)
     assert len({id(n) for n in calls}) == 3

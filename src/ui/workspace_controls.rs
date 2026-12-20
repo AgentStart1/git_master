@@ -89,6 +89,10 @@ impl GitMasterApp {
                         id,
                         div()
                             .id(id)
+                            .accessibility_id(id)
+                            .role(Role::Button)
+                            .aria_label(label)
+                            .aria_selected(theme::mode() == mode)
                             .px(px(8.0))
                             .py(px(5.0))
                             .text_size(px(15.0))
@@ -152,6 +156,10 @@ impl GitMasterApp {
                         id,
                         div()
                             .id(id)
+                            .accessibility_id(id)
+                            .role(Role::Button)
+                            .aria_label(format!("{label} {count}"))
+                            .aria_selected(self.repo_filter == filter)
                             .py(px(6.0))
                             .text_size(px(15.0))
                             .focusable()

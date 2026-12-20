@@ -61,7 +61,7 @@ impl GitMasterApp {
                     let reset_id = format!("log-remote-{}-reset", remote.name);
                     let fetch_disabled = self.busy;
                     let fetch = div()
-                        .id(ElementId::Name(fetch_id.clone().into()))
+                        .id(ElementId::Name(fetch_id.clone().into())).role(Role::Button).aria_label(format!("Fetch {}",remote.name)).aria_description(if fetch_disabled {"当前不可用"}else{""})
                         .px(px(20.0))
                         .py(px(6.0))
                         .rounded(px(3.0))
@@ -105,7 +105,7 @@ impl GitMasterApp {
                         "存在进行中的 Git 操作，请先处理并刷新"
                     };
                     let pull = div()
-                        .id(ElementId::Name(pull_id.clone().into()))
+                        .id(ElementId::Name(pull_id.clone().into())).role(Role::Button).aria_label(format!("Pull {}",remote.name)).aria_description(if write_disabled {"当前不可用"}else{""})
                         .opacity(if write_disabled { 0.45 } else { 1.0 })
                         .when(write_disabled, |s| s.tooltip(super::tooltip::text(reason)))
                         .px(px(20.0))
@@ -144,7 +144,7 @@ impl GitMasterApp {
                         }));
                     let remote_name = remote.name.clone();
                     let push = div()
-                        .id(ElementId::Name(push_id.clone().into()))
+                        .id(ElementId::Name(push_id.clone().into())).role(Role::Button).aria_label(format!("Push {}",remote.name)).aria_description(if write_disabled {"当前不可用"}else{""})
                         .opacity(if write_disabled { 0.45 } else { 1.0 })
                         .when(write_disabled, |s| s.tooltip(super::tooltip::text(reason)))
                         .px(px(20.0))
@@ -183,7 +183,7 @@ impl GitMasterApp {
                         }));
                     let remote_name = remote.name.clone();
                     let reset = div()
-                        .id(ElementId::Name(reset_id.clone().into()))
+                        .id(ElementId::Name(reset_id.clone().into())).role(Role::Button).aria_label(format!("Reset {}",remote.name)).aria_description(if write_disabled {"当前不可用"}else{""})
                         .opacity(if write_disabled { 0.45 } else { 1.0 })
                         .px(px(20.0))
                         .py(px(6.0))

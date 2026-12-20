@@ -191,6 +191,13 @@ impl LogsWindow {
                     "logs-select",
                     div()
                         .id("logs-select")
+                        .accessibility_id("logs-select")
+                        .role(Role::Button)
+                        .aria_label(file.clone())
+                        .aria_description(match state {
+                            State::Ready(snapshot) => snapshot.path.display().to_string(),
+                            _ => String::new(),
+                        })
                         .flex_1()
                         .min_w(px(280.0))
                         .px(px(12.0))
@@ -238,6 +245,13 @@ impl LogsWindow {
                     id,
                     div()
                         .id(id)
+                        .accessibility_id(id)
+                        .role(Role::Button)
+                        .aria_label(label)
+                        .focusable()
+                        .tab_stop(enabled)
+                        .focus(|s| s.border_1().border_color(rgb(theme::palette().accent)))
+                        .aria_description(if enabled { "" } else { "当前不可用" })
                         .flex_shrink_0()
                         .px(px(12.0))
                         .py(px(7.0))
@@ -256,6 +270,7 @@ impl LogsWindow {
                         })
                         .child(label)
                         .on_click(cx.listener(move |this, _, window, cx| match id {
+                            _ if !enabled => {}
                             "logs-follow" => {
                                 this.input_revision += 1;
                                 this.pending_end_check = None;
@@ -319,6 +334,9 @@ impl LogsWindow {
             let row_owner = owner.clone();
             let row = div()
                 .id(ElementId::Name(format!("log-line-select-{index}").into()))
+                .role(Role::ListBoxOption)
+                .aria_label(text.to_string())
+                .aria_selected(selected == Some(index))
                 .relative()
                 .bg(rgb(if selected == Some(index) {
                     theme::palette().accent_soft
@@ -337,6 +355,8 @@ impl LogsWindow {
                 .children((selected == Some(index)).then(|| {
                     div()
                         .id(ElementId::Name(format!("log-line-copy-{index}").into()))
+                        .role(Role::Button)
+                        .aria_label("复制本行")
                         .absolute()
                         .right(px(4.0))
                         .top_0()
@@ -520,6 +540,16 @@ impl LogsWindow {
                         "logs-content",
                         div()
                             .id("logs-content")
+                            .accessibility_id("logs-content")
+                            .role(Role::Group)
+                            .aria_label("操作日志")
+                            .aria_description(if self.viewer.pending.is_some() {
+                                "有待显示的更新"
+                            } else if self.viewer.following {
+                                "跟随中"
+                            } else {
+                                "已暂停"
+                            })
                             .flex_1()
                             .min_h(px(0.0))
                             .overflow_hidden()
@@ -569,6 +599,9 @@ impl LogsWindow {
                                 "logs-bottom",
                                 div()
                                     .id("logs-bottom")
+                                    .accessibility_id("logs-bottom")
+                                    .role(Role::Button)
+                                    .aria_label("回到底部")
                                     .px(px(12.0))
                                     .focusable()
                                     .tab_stop(true)
@@ -585,6 +618,9 @@ impl LogsWindow {
                                 "logs-directory",
                                 div()
                                     .id("logs-directory")
+                                    .accessibility_id("logs-directory")
+                                    .role(Role::Button)
+                                    .aria_label("打开日志目录")
                                     .focusable()
                                     .tab_stop(true)
                                     .keyboard_focus(|s| {
@@ -749,6 +785,9 @@ impl Render for LogsWindow {
                             "logs-close",
                             div()
                                 .id("logs-close")
+                                .accessibility_id("logs-close")
+                                .role(Role::Button)
+                                .aria_label("关闭日志窗口")
                                 .w(px(44.0))
                                 .h_full()
                                 .flex()

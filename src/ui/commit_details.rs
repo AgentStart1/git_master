@@ -142,6 +142,9 @@ impl GitMasterApp {
                 "commit-details",
                 div()
                     .id("commit-details")
+                    .role(Role::Group)
+                    .aria_label("提交详情")
+                    .accessibility_id("commit-details")
                     .flex()
                     .flex_col()
                     .min_w(px(0.0))
@@ -230,6 +233,9 @@ impl GitMasterApp {
                                 .then(|| {
                                     div()
                                         .id("placeholder-load-more")
+                                        .role(Role::Button)
+                                        .aria_label("加载更多")
+                                        .accessibility_id("placeholder-load-more")
                                         .py(px(12.0))
                                         .focusable()
                                         .tab_stop(true)
@@ -267,6 +273,9 @@ impl GitMasterApp {
                             .child(
                                 div()
                                     .id("copy-commit-details")
+                                    .role(Role::Button)
+                                    .aria_label("复制提交详情")
+                                    .accessibility_id("copy-commit-details")
                                     .text_size(px(14.0))
                                     .focusable()
                                     .tab_stop(true)
@@ -293,6 +302,9 @@ impl GitMasterApp {
                                     "close-commit-details",
                                     div()
                                         .id("close-commit-details")
+                                        .role(Role::Button)
+                                        .aria_label("关闭提交详情")
+                                        .accessibility_id("close-commit-details")
                                         .text_size(px(14.0))
                                         .focusable()
                                         .tab_stop(true)

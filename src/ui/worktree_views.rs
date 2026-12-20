@@ -141,6 +141,9 @@ impl GitMasterApp {
                             "conflict-terminal",
                             div()
                                 .id("conflict-terminal")
+                                .accessibility_id("conflict-terminal")
+                                .role(Role::Button)
+                                .aria_label("打开终端")
                                 .focusable()
                                 .tab_stop(true)
                                 .keyboard_focus(|s| {
@@ -366,6 +369,19 @@ impl GitMasterApp {
                             &id,
                             div()
                                 .id(ElementId::Name(id.clone().into()))
+                                .accessibility_id(id.clone())
+                                .role(Role::ListBoxOption)
+                                .aria_label(format!(
+                                    "{} {}",
+                                    if section == PreviewSection::Staged {
+                                        "已暂存"
+                                    } else {
+                                        "未暂存"
+                                    },
+                                    path.display()
+                                ))
+                                .aria_selected(selected)
+                                .accessibility_id(id.clone())
                                 .flex_1()
                                 .min_w(px(0.0))
                                 .text_size(px(16.0))
@@ -520,6 +536,9 @@ impl GitMasterApp {
                     "changes-open-directory",
                     div()
                         .id("changes-open-directory")
+                        .accessibility_id("changes-open-directory")
+                        .role(Role::Button)
+                        .aria_label("打开目录")
                         .px(px(18.0))
                         .py(px(5.0))
                         .text_size(px(13.0))
@@ -545,6 +564,9 @@ impl GitMasterApp {
                     "changes-open-file",
                     div()
                         .id("changes-open-file")
+                        .accessibility_id("changes-open-file")
+                        .role(Role::Button)
+                        .aria_label("打开文件")
                         .px(px(18.0))
                         .py(px(6.0))
                         .text_color(rgb(theme::palette().accent))
@@ -596,6 +618,14 @@ impl GitMasterApp {
                     &id,
                     div()
                         .id(ElementId::Name(id.clone().into()))
+                        .accessibility_id(id.clone())
+                        .role(Role::ListBoxOption)
+                        .aria_label(format!(
+                            "stash@{{{}}} {} {} {}",
+                            entry.index, oid, entry.branch, entry.message
+                        ))
+                        .aria_selected(selected)
+                        .accessibility_id(id.clone())
                         .flex()
                         .flex_col()
                         .gap(px(8.0))

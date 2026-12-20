@@ -597,8 +597,33 @@ impl GitMasterApp {
             };
 
             let id = format!("commit-node-{}-{}", node.id.lane_id, node.id.commit_id);
+            let activate_path = commit_path.clone();
+            let activate_hash = commit_hash.clone();
+            let description = node
+                .entry
+                .as_ref()
+                .map(|e| format!("{}，父提交 {}", e.message, e.parent_hashes.join(", ")))
+                .unwrap_or_else(|| "未加载".to_string());
             let element = div()
                 .id(ElementId::Name(id.clone().into()))
+                .role(Role::Button)
+                .accessibility_id(id.clone())
+                .aria_label(format!(
+                    "{} {} {} {}",
+                    node.id.lane_id,
+                    node.short_hash(),
+                    if is_head { "HEAD" } else { "" },
+                    description
+                ))
+                .aria_selected(selected)
+                .focusable()
+                .tab_stop(true)
+                .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
+                    // Pointer releases already go through CommitPress's drag threshold.
+                    if matches!(event, ClickEvent::Keyboard(_)) {
+                        this.open_commit_details(activate_path.clone(), activate_hash.clone(), cx);
+                    }
+                }))
                 .absolute()
                 .left(px(left))
                 .top(px(top))
@@ -639,6 +664,9 @@ impl GitMasterApp {
 
         let canvas = div()
             .id("commit-canvas")
+            .role(Role::Group)
+            .aria_label("提交画布")
+            .accessibility_id("commit-canvas")
             .relative()
             .flex()
             .flex_grow(1.0)

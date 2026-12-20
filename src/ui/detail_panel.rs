@@ -36,6 +36,9 @@ impl GitMasterApp {
                                     "zero-clear-search",
                                     div()
                                         .id("zero-clear-search")
+                                        .accessibility_id("zero-clear-search")
+                                        .role(Role::Button)
+                                        .aria_label("清空搜索")
                                         .p(px(10.0))
                                         .border_1()
                                         .border_color(rgb(theme::palette().border))
@@ -56,6 +59,9 @@ impl GitMasterApp {
                                     "zero-reset-filter",
                                     div()
                                         .id("zero-reset-filter")
+                                        .accessibility_id("zero-reset-filter")
+                                        .role(Role::Button)
+                                        .aria_label("重置筛选")
                                         .p(px(10.0))
                                         .border_1()
                                         .border_color(rgb(theme::palette().border))
@@ -115,6 +121,9 @@ impl GitMasterApp {
                             "detail-retry",
                             div()
                                 .id("detail-retry")
+                                .accessibility_id("detail-retry")
+                                .role(Role::Button)
+                                .aria_label("重试")
                                 .p(px(10.0))
                                 .map(|button| super::button_style::primary(button, true))
                                 .child("重新读取")
@@ -127,6 +136,9 @@ impl GitMasterApp {
                     .child(
                         div()
                             .id("detail-change-workspace")
+                            .accessibility_id("detail-change-workspace")
+                            .role(Role::Button)
+                            .aria_label("切换工作区")
                             .p(px(10.0))
                             .border_1()
                             .border_color(rgb(theme::palette().border))
@@ -187,6 +199,9 @@ impl GitMasterApp {
                             "empty-workspace-menu",
                             div()
                                 .id("empty-workspace-menu")
+                                .accessibility_id("empty-workspace-menu")
+                                .role(Role::Button)
+                                .aria_label("工作区菜单")
                                 .px(px(22.0))
                                 .py(px(10.0))
                                 .rounded(px(4.0))
@@ -207,6 +222,9 @@ impl GitMasterApp {
                             "empty-rescan",
                             div()
                                 .id("empty-rescan")
+                                .accessibility_id("empty-rescan")
+                                .role(Role::Button)
+                                .aria_label("重新扫描")
                                 .px(px(22.0))
                                 .py(px(10.0))
                                 .border_1()
@@ -267,6 +285,10 @@ impl GitMasterApp {
             .children(tabs.into_iter().map(|(tab, id, label)| {
                 let element = div()
                     .id(id)
+                    .role(Role::Tab)
+                    .aria_label(label)
+                    .aria_selected(self.active_tab == tab)
+                    .accessibility_id(id)
                     .px(px(16.0))
                     .py(px(11.0))
                     .focusable()
@@ -320,6 +342,9 @@ impl GitMasterApp {
         );
         let button = div()
             .id("init-submodule-btn")
+            .accessibility_id("init-submodule-btn")
+            .role(Role::Button)
+            .aria_label("初始化子模块")
             .px(px(12.0))
             .py(px(6.0))
             .rounded(px(3.0))
@@ -417,6 +442,9 @@ impl GitMasterApp {
                             "submodule-copy-source",
                             div()
                                 .id("submodule-copy-source")
+                                .accessibility_id("submodule-copy-source")
+                                .role(Role::Button)
+                                .aria_label("复制源地址")
                                 .p(px(10.0))
                                 .focusable()
                                 .tab_stop(true)

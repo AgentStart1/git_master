@@ -170,6 +170,15 @@ impl GitMasterApp {
                     .id(ElementId::Name(
                         format!("log-commit-{}", entry.full_hash).into(),
                     ))
+                    .role(Role::Button)
+                    .aria_label(format!(
+                        "{} {} {} {}",
+                        entry.hash, entry.message, entry.author, entry.date
+                    ))
+                    .aria_selected(selected)
+                    .accessibility_id(format!("log-commit-{}", entry.full_hash))
+                    .focusable()
+                    .tab_stop(true)
                     .cursor_pointer()
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.open_commit_details(path.clone(), hash.clone(), cx)
@@ -257,6 +266,9 @@ impl GitMasterApp {
             .child(
                 div()
                     .id("log-scroll")
+                    .role(Role::List)
+                    .aria_label("提交历史")
+                    .accessibility_id("log-scroll")
                     .flex_1()
                     .min_h(px(0.0))
                     .overflow_y_scroll()

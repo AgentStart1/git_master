@@ -30,6 +30,10 @@ impl GitMasterApp {
                     "log-view-list",
                     div()
                         .id("log-view-list")
+                        .accessibility_id("log-view-list")
+                        .role(Role::Button)
+                        .aria_label("列表")
+                        .aria_selected(self.log_view_mode == LogViewMode::List)
                         .px(px(10.0))
                         .py(px(4.0))
                         .rounded(px(3.0))
@@ -57,6 +61,10 @@ impl GitMasterApp {
                     "log-view-canvas",
                     div()
                         .id("log-view-canvas")
+                        .accessibility_id("log-view-canvas")
+                        .role(Role::Button)
+                        .aria_label("画布")
+                        .aria_selected(self.log_view_mode == LogViewMode::Canvas)
                         .px(px(10.0))
                         .py(px(4.0))
                         .rounded(px(3.0))
@@ -91,6 +99,9 @@ impl GitMasterApp {
                     "log-load-more",
                     div()
                         .id("log-load-more")
+                        .accessibility_id("log-load-more")
+                        .role(Role::Button)
+                        .aria_label("加载更多")
                         .px(px(8.0))
                         .text_size(px(14.0))
                         .child(if loading {
@@ -111,6 +122,9 @@ impl GitMasterApp {
                     "details-toggle",
                     div()
                         .id("details-toggle")
+                        .accessibility_id("details-toggle")
+                        .role(Role::Button)
+                        .aria_label("切换详情")
                         .px(px(8.0))
                         .text_size(px(14.0))
                         .focusable()
@@ -140,6 +154,9 @@ impl GitMasterApp {
                 .children(path.map(|path| {
                     div()
                         .id("unborn-terminal")
+                        .accessibility_id("unborn-terminal")
+                        .role(Role::Button)
+                        .aria_label("打开终端")
                         .p(px(10.0))
                         .border_1()
                         .border_color(rgb(theme::palette().border))

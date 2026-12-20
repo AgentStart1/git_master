@@ -192,6 +192,14 @@ impl GitMasterApp {
         let can_fetch = !self.busy && !self.scanning && !self.repos.is_empty();
         let fetch_btn = div()
             .id("fetch-all-btn")
+            .accessibility_id("fetch-all-btn")
+            .role(Role::Button)
+            .aria_label("全部 Fetch")
+            .aria_description(if can_fetch {
+                ""
+            } else {
+                "扫描中、任务忙或仓库为空"
+            })
             .flex_shrink_0()
             .px(px(12.0))
             .py(px(7.0))
@@ -227,6 +235,14 @@ impl GitMasterApp {
 
         let main_btn = div()
             .id("switch-all-main-btn")
+            .accessibility_id("switch-all-main-btn")
+            .role(Role::Button)
+            .aria_label("全部切换至默认分支")
+            .aria_description(if can_fetch {
+                ""
+            } else {
+                "扫描中、任务忙或仓库为空"
+            })
             .flex_shrink_0()
             .px(px(12.0))
             .py(px(7.0))
@@ -262,6 +278,9 @@ impl GitMasterApp {
 
         let btn = div()
             .id("change-dir-btn")
+            .accessibility_id("change-dir-btn")
+            .role(Role::Button)
+            .aria_label("打开工作区")
             .flex_shrink_0()
             .px(px(13.0))
             .py(px(7.0))
@@ -305,6 +324,9 @@ impl GitMasterApp {
         let popup = super::popup::PopupBoundary::new(self, super::popup::PopupKind::Workspace);
         let mut menu = div()
             .id("workspace-menu-popup")
+            .accessibility_id("workspace-menu-popup")
+            .role(Role::Menu)
+            .aria_label("工作区")
             .occlude()
             .on_click(|_, _, cx| cx.stop_propagation())
             .absolute()
@@ -328,6 +350,9 @@ impl GitMasterApp {
                     "open-logs-btn",
                     div()
                         .id("open-logs-btn")
+                        .accessibility_id("open-logs-btn")
+                        .role(Role::MenuItem)
+                        .aria_label("操作日志")
                         .p(px(12.0))
                         .focusable()
                         .tab_stop(true)
@@ -364,6 +389,9 @@ impl GitMasterApp {
                         &id,
                         div()
                             .id(ElementId::Name(id.clone().into()))
+                            .accessibility_id(id.clone())
+                            .role(Role::MenuItem)
+                            .aria_label(label.clone())
                             .px(px(12.0))
                             .py(px(8.0))
                             .text_size(px(14.0))
@@ -421,6 +449,16 @@ impl GitMasterApp {
                                 "workspace-menu",
                                 div()
                                     .id("workspace-menu")
+                                    .accessibility_id("workspace-menu")
+                                    .role(Role::Button)
+                                    .aria_label(dir_label.clone())
+                                    .aria_description(
+                                        self.parent_dir
+                                            .as_ref()
+                                            .map(|p| p.display().to_string())
+                                            .unwrap_or_default(),
+                                    )
+                                    .aria_expanded(self.workspace_menu_open)
                                     .track_focus(&popup.focus)
                                     .py(px(9.0))
                                     .border_1()
@@ -573,6 +611,16 @@ impl GitMasterApp {
             theme::palette().green
         };
         let mut strip = div()
+            .id("task-status")
+            .role(Role::Status)
+            .aria_label(format!(
+                "{} · 通知 {} · {}",
+                if running { "进行中" } else { "空闲" },
+                self.status_revision,
+                summary
+            ))
+            .accessibility_id("status-message")
+            .aria_description(self.status_message.clone().unwrap_or_default())
             .flex()
             .flex_col()
             .flex_shrink_0()
@@ -643,6 +691,10 @@ impl GitMasterApp {
                         "status-toggle",
                         div()
                             .id("status-toggle")
+                            .accessibility_id("status-toggle")
+                            .role(Role::Button)
+                            .aria_label("任务详情")
+                            .aria_expanded(self.status_expanded)
                             .focusable()
                             .tab_stop(true)
                             .keyboard_focus(|s| {
@@ -669,6 +721,9 @@ impl GitMasterApp {
                         "status-copy",
                         div()
                             .id("status-copy")
+                            .accessibility_id("status-copy")
+                            .role(Role::Button)
+                            .aria_label("复制任务详情")
                             .focusable()
                             .tab_stop(true)
                             .keyboard_focus(|s| {
@@ -709,6 +764,9 @@ impl GitMasterApp {
                     "status-details",
                     div()
                         .id("status-details")
+                        .accessibility_id("status-details")
+                        .role(Role::Group)
+                        .aria_label("任务详情")
                         .h(px(160.0))
                         .flex_shrink_0()
                         .overflow_y_scroll()

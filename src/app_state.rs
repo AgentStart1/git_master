@@ -125,7 +125,6 @@ pub struct GitMasterApp {
     pub status_outcome: TaskOutcome,
     pub status_message: Option<String>,
     pub status_expanded: bool,
-    #[cfg(feature = "test-rpc")]
     pub status_revision: u64,
     pub busy: bool,
     pub scan_task: Option<Task<()>>,
@@ -222,7 +221,6 @@ impl GitMasterApp {
             status_outcome: TaskOutcome::Success,
             status_message: None,
             status_expanded: false,
-            #[cfg(feature = "test-rpc")]
             status_revision: 0,
             busy: false,
             scan_task: None,
@@ -489,10 +487,7 @@ impl GitMasterApp {
     pub fn set_status(&mut self, msg: impl Into<String>) {
         self.status_outcome = TaskOutcome::Success;
         self.batch_result = None;
-        #[cfg(feature = "test-rpc")]
-        {
-            self.status_revision += 1;
-        }
+        self.status_revision += 1;
         self.status_message = Some(msg.into());
         self.status_expanded = false;
     }

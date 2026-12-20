@@ -115,6 +115,11 @@ impl GitMasterApp {
                 .justify_center()
                 .child(
                     div()
+                        .id("blocked-dialog")
+                        .accessibility_id("blocked-dialog")
+                        .role(Role::AlertDialog)
+                        .aria_label(state.title.clone())
+                        .aria_description(state.error.clone())
                         .track_focus(self.blocked_focus.as_ref()?)
                         .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
                             match event.keystroke.key.as_str() {
@@ -225,6 +230,10 @@ impl GitMasterApp {
                                         "blocked-close",
                                         div()
                                             .id("blocked-close")
+                                            .role(Role::Button)
+                                            .aria_label("关闭")
+                                            .accessibility_id("blocked-close")
+                                            .aria_selected(state.selected == 0)
                                             .flex_1()
                                             .p(px(10.0))
                                             .border_1()
@@ -248,6 +257,10 @@ impl GitMasterApp {
                                         "blocked-recover",
                                         div()
                                             .id("blocked-recover")
+                                            .role(Role::Button)
+                                            .aria_label(label)
+                                            .accessibility_id("blocked-recover")
+                                            .aria_selected(state.selected == 1)
                                             .flex_1()
                                             .p(px(10.0))
                                             .border_2()

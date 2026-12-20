@@ -244,6 +244,10 @@ impl Render for Confirmation {
                 };
                 let button = div()
                     .id(ElementId::Name(id.clone().into()))
+                    .accessibility_id(id.clone())
+                    .role(Role::Button)
+                    .aria_label(label.clone())
+                    .aria_selected(self.selected == index)
                     .flex_1()
                     .min_h(px(40.0))
                     .px(px(14.0))
@@ -300,7 +304,10 @@ impl Render for Confirmation {
             .justify_center()
             .child(
                 div()
+                    .id("confirmation")
                     .track_focus(&self.focus)
+                    .role(Role::AlertDialog)
+                    .aria_label(self.description.message.clone())
                     .w(px(width.min(viewport_width - 40.0)))
                     .p(px(24.0))
                     .rounded(px(6.0))

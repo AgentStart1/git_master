@@ -79,6 +79,18 @@ impl GitMasterApp {
 
                 let item = div()
                     .id(ElementId::Name(format!("repo-{i}").into()))
+                    .role(Role::ListBoxOption)
+                    .aria_label(format!(
+                        "{} · {} · {}",
+                        repo.name,
+                        repo.current_branch,
+                        if repo.is_dirty { "有更改" } else { "干净" }
+                    ))
+                    .aria_selected(is_selected)
+                    .aria_description(repo.path.display().to_string())
+                    .accessibility_id(format!("repo-{i}"))
+                    .focusable()
+                    .tab_stop(true)
                     .flex_shrink_0()
                     .flex()
                     .flex_row()
@@ -162,6 +174,9 @@ impl GitMasterApp {
                             &format!("repo-{i}-toggle"),
                             div()
                                 .id(ElementId::Name(format!("repo-{i}-toggle").into()))
+                                .role(Role::Button)
+                                .aria_label(format!("{} 子模块", repo.name))
+                                .aria_expanded(is_expanded)
                                 .w(px(16.0))
                                 .text_size(px(15.0))
                                 .text_color(rgb(theme::palette().text_subtle))
@@ -262,6 +277,14 @@ impl GitMasterApp {
                             &id,
                             div()
                                 .id(ElementId::Name(id.clone().into()))
+                                .accessibility_id(id.clone())
+                                .role(Role::Button)
+                                .aria_label(if group {
+                                    "需要关注"
+                                } else {
+                                    "其他仓库"
+                                })
+                                .aria_expanded(!collapsed)
                                 .px(px(16.0))
                                 .pt(px(16.0))
                                 .pb(px(8.0))
@@ -350,6 +373,25 @@ impl GitMasterApp {
 
                         let item = div()
                             .id(ElementId::Name(id.clone().into()))
+                            .accessibility_id(id.clone())
+                            .role(Role::ListBoxOption)
+                            .aria_label(format!(
+                                "{} · {} · {}",
+                                submodule.name,
+                                submodule.current_branch,
+                                if !is_initialized {
+                                    "未初始化"
+                                } else if submodule.is_dirty {
+                                    "有更改"
+                                } else {
+                                    "干净"
+                                }
+                            ))
+                            .aria_selected(is_selected)
+                            .accessibility_id(id.clone())
+                            .aria_description(submodule.path.display().to_string())
+                            .focusable()
+                            .tab_stop(true)
                             .tooltip(super::tooltip::text(format!(
                                 "{}\n{}\n{}",
                                 submodule.name,
@@ -499,6 +541,9 @@ impl GitMasterApp {
             .child(self.render_repo_filters(cx));
         let list = div()
             .id("repo-list")
+            .accessibility_id("repo-list")
+            .role(Role::ListBox)
+            .aria_label("仓库")
             .flex()
             .flex_col()
             .flex_1()
@@ -531,6 +576,9 @@ impl GitMasterApp {
                                     "repo-clear-filters",
                                     div()
                                         .id("repo-clear-filters")
+                                        .accessibility_id("repo-clear-filters")
+                                        .role(Role::Button)
+                                        .aria_label("清空筛选")
                                         .py(px(10.0))
                                         .focusable()
                                         .tab_stop(true)
@@ -684,6 +732,9 @@ impl GitMasterApp {
             let target = target_path.clone();
             let button = div()
                 .id(id)
+                .accessibility_id(id)
+                .role(Role::MenuItem)
+                .aria_label(label.to_owned())
                 .px(px(12.0))
                 .py(px(6.0))
                 .focusable()
@@ -712,6 +763,9 @@ impl GitMasterApp {
 
         let menu_panel = div()
             .id("context-menu")
+            .accessibility_id("context-menu")
+            .role(Role::Menu)
+            .aria_label("仓库操作")
             // Block hit testing through this floating menu to repository rows.
             .occlude()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -736,6 +790,9 @@ impl GitMasterApp {
                     "ctx-copy-path",
                     div()
                         .id("ctx-copy-path")
+                        .accessibility_id("ctx-copy-path")
+                        .role(Role::Button)
+                        .aria_label("复制路径")
                         .px(px(12.0))
                         .py(px(6.0))
                         .focusable()

@@ -44,6 +44,9 @@ impl GitMasterApp {
                     "repository-menu",
                     div()
                         .id("repository-menu")
+                        .accessibility_id("repository-menu")
+                        .role(Role::Button)
+                        .aria_label("仓库菜单")
                         .focusable()
                         .tab_stop(true)
                         .keyboard_focus(|s| s.border_1().border_color(rgb(theme::palette().accent)))
@@ -121,6 +124,10 @@ impl GitMasterApp {
             id,
             div()
                 .id(id)
+                .accessibility_id(id)
+                .role(Role::Button)
+                .aria_label(label.to_owned())
+                .aria_expanded(open)
                 .px(px(9.0))
                 .py(px(5.0))
                 .text_size(px(15.0))
@@ -175,6 +182,8 @@ impl GitMasterApp {
                 let name = branch.clone();
                 div()
                     .id(ElementId::Name(format!("branch-chip-{branch}").into()))
+                    .role(Role::Button)
+                    .aria_label(format!("隐藏 {branch}"))
                     .text_size(px(15.0))
                     .focusable()
                     .tab_stop(true)
@@ -254,6 +263,10 @@ impl GitMasterApp {
                     &id,
                     div()
                         .id(ElementId::Name(id.clone().into()))
+                        .role(Role::ListBoxOption)
+                        .aria_label(label.clone())
+                        .aria_selected(selected)
+                        .accessibility_id(id.clone())
                         .flex_1()
                         .min_w(px(0.0))
                         .px(px(8.0))
@@ -321,6 +334,9 @@ impl GitMasterApp {
                             &id,
                             div()
                                 .id(ElementId::Name(id.clone().into()))
+                                .accessibility_id(id.clone())
+                                .role(Role::Button)
+                                .aria_label(format!("删除 {branch}"))
                                 .text_size(px(15.0))
                                 .px(px(8.0))
                                 .focusable()
@@ -461,6 +477,9 @@ impl GitMasterApp {
                             "log-branches-all",
                             div()
                                 .id("log-branches-all")
+                                .accessibility_id("log-branches-all")
+                                .role(Role::Button)
+                                .aria_label("全选")
                                 .text_size(px(15.0))
                                 .focusable()
                                 .tab_stop(true)
@@ -488,6 +507,9 @@ impl GitMasterApp {
                             "log-branches-current",
                             div()
                                 .id("log-branches-current")
+                                .accessibility_id("log-branches-current")
+                                .role(Role::Button)
+                                .aria_label("仅当前分支")
                                 .text_size(px(15.0))
                                 .focusable()
                                 .tab_stop(true)
@@ -514,6 +536,9 @@ impl GitMasterApp {
             .child(
                 div()
                     .id("branch-options")
+                    .accessibility_id("branch-options")
+                    .role(Role::ListBox)
+                    .aria_label("分支")
                     .max_h(px(300.0))
                     .overflow_y_scroll()
                     .children(rows),

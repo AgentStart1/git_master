@@ -15,6 +15,9 @@ impl GitMasterApp {
         let button = super::button_style::primary(
             div()
                 .id(ElementId::Name(id.clone().into()))
+                .accessibility_id(id.clone())
+                .role(Role::Button)
+                .aria_label("初始化子模块")
                 .flex_shrink_0()
                 .px(px(8.0))
                 .py(px(4.0))
@@ -82,6 +85,13 @@ impl GitMasterApp {
                             id,
                             div()
                                 .id(id)
+                                .accessibility_id(id)
+                                .role(Role::Button)
+                                .aria_label(match id {
+                                    "canvas-zoom-in" => "放大",
+                                    "canvas-zoom-out" => "缩小",
+                                    _ => label,
+                                })
                                 .px(px(14.0))
                                 .py(px(6.0))
                                 .rounded(px(3.0))

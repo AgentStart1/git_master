@@ -2,6 +2,21 @@ use super::{icons::icon, theme};
 use gpui::*;
 
 pub fn message(symbol: &'static str, title: &str, description: &str) -> Div {
+    message_with_title(
+        symbol,
+        div()
+            .text_size(px(23.0))
+            .font_weight(FontWeight::SEMIBOLD)
+            .child(title.to_owned()),
+        description,
+    )
+}
+
+pub(super) fn message_with_title(
+    symbol: &'static str,
+    title: impl IntoElement,
+    description: &str,
+) -> Div {
     div()
         .flex_1()
         .min_h_0()
@@ -16,12 +31,7 @@ pub fn message(symbol: &'static str, title: &str, description: &str) -> Div {
                 .text_color(rgb(theme::palette().text_subtle))
                 .child(icon(symbol, 48.0)),
         )
-        .child(
-            div()
-                .text_size(px(23.0))
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(title.to_owned()),
-        )
+        .child(title)
         .child(
             div()
                 .text_size(px(16.0))

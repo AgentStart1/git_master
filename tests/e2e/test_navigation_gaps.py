@@ -1,24 +1,93 @@
 """Core read, refresh and graph interactions missing from the first E2E suite."""
+import json
+from pathlib import Path
+import time
+
 import pytest
+from accessibility import control
 from driver import find, git, make_repo, text
 
 
+BATCH = ("fetch-all-btn", "switch-all-main-btn")
+
+
+def batch_ready(tree, record):
+    popup = find(tree, "workspace-menu-popup")
+    present = [key for key in BATCH if (find(popup or {}, key) or {}).get("bounds")]
+    expanded = bool(popup and popup.get("bounds"))
+    record(expanded, present)
+    return expanded and len(present) == len(BATCH)
+
+
+def empty_folder(parent, long_path):
+    if long_path:
+        parent = parent / ("nested-" * 12)
+    empty = parent / "empty"
+    empty.mkdir(parents=True)
+    return empty
+
+
 @pytest.mark.p1
-def test_empty_workspace_rejects_native_batch_clicks(app_factory, isolated_git):
-    empty = isolated_git / "empty"
-    empty.mkdir()
-    app = app_factory(empty)
-    assert not find(app.tree(), "repo-0")
+@pytest.mark.parametrize("long_path", [False, True], ids=["short", "long"])
+def test_empty_workspace_rejects_native_batch_clicks(app_factory, isolated_git, long_path):
     import pyautogui
+    app = app_factory(empty_folder(isolated_git, long_path))
+    before = app.tree()
+    assert not find(before, "repo-0")
+    revision = before["state"]["status_revision"]
+    start = time.monotonic()
+
+    def record(expanded, present):
+        with (app.artifacts / "batch-menu.jsonl").open("a", encoding="utf8") as out:
+            print(json.dumps(dict(ms=round((time.monotonic() - start) * 1000), expanded=expanded,
+                                  present=present, stage=stage)), file=out)
+
+    def unchanged(tree):
+        assert not find(tree, "confirmation") and not find(tree, "repo-0")
+        assert app.idle(tree) and tree["state"]["status_revision"] == revision
+
+    stage = "opening"
     app.click("workspace-menu")
-    for key in ("fetch-all-btn", "switch-all-main-btn"):
-        assert not app.node(key)["interactive"]
-        pyautogui.click(*app.point(key, scroll=True))
-        assert not app.node("confirmation")
-        assert app.node("workspace-menu-popup")
+    tree = app.wait(lambda t: batch_ready(t, record), "expanded workspace menu and both batch items")
+    for key in BATCH:
+        stage = key
+        popup = find(tree, "workspace-menu-popup")
+        assert not find(popup, key)["interactive"], key
+        button = control(app, key)
+        assert not button.enabled and not button.can_activate, key
+        pyautogui.click(*app.screen_point(key, button.live_bounds()))
+        tree = app.tree()
+        unchanged(tree)
+        assert batch_ready(tree, record), key
     pyautogui.press("esc")
-    assert app.idle(app.tree())
-    app.close()
+    tree = app.wait(lambda t: not find(t, "workspace-menu-popup")
+                    and find(t, "workspace-menu")["focused"], "dismissal and trigger focus")
+    unchanged(tree)
+
+
+@pytest.mark.p1
+def test_narrow_empty_workspace_keeps_count_and_full_path(app_factory, isolated_git):
+    import pyautogui
+    folder = empty_folder(isolated_git, True)
+    app = app_factory(folder)
+    app.resize_client(960, 640)
+    scale = app.scale()
+    tree = app.wait(lambda t: abs(t["bounds"]["width"] - 960 * scale) <= 1 and
+                    all((find(t, k) or {}).get("bounds") for k in ("empty-path", "empty-count")),
+                    "narrow empty workspace heading")
+    path, count = find(tree, "empty-path"), find(tree, "empty-count")
+    assert Path(path["text"]).resolve() == folder.resolve()
+    assert count["text"] == "0 个仓库"
+    a, b = path["bounds"], count["bounds"]
+    x, y, width, height = app.window_geometry()
+    assert x <= a["x"] < a["x"] + a["width"] <= b["x"] < b["x"] + b["width"] <= x + width
+    assert y <= b["y"] < b["y"] + b["height"] <= y + height
+    image = pyautogui.screenshot(region=(x, y, width, height))
+    image.save(app.artifacts / "empty-narrow.png")
+    left, top = b["x"] - x, b["y"] - y
+    ink = image.crop((left, top, left + b["width"], top + b["height"])).convert("L")
+    dark, bright = ink.getextrema()
+    assert bright - dark > 40, "repository count was not painted"
 
 
 @pytest.mark.p1

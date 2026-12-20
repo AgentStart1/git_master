@@ -142,3 +142,26 @@ def test_rounded_pointer_cannot_leave_client():
     app.window_geometry = lambda: (40, 30, 100, 90)
     with pytest.raises(AssertionError, match="outside viewport"):
         app.screen_point("edge", (139, 30, 1, 10))
+
+
+@pytest.mark.parametrize("first", ["fetch-all-btn", "switch-all-main-btn"])
+def test_batch_menu_waits_for_both_items_below_the_popup(first):
+    from test_navigation_gaps import BATCH, batch_ready
+
+    def item(key):
+        return dict(id=key, bounds={"width": 32})
+
+    seen = []
+    def ready(tree):
+        return batch_ready(tree, lambda opened, keys: seen.append((opened, keys)))
+
+    assert not ready({})
+    popup = item("workspace-menu-popup")
+    assert not ready(popup)
+    popup["children"] = [item(first)]
+    assert not ready(dict(children=[popup, *map(item, BATCH)]))
+    assert seen == [(False, []), (True, []), (True, [first])]
+    popup["children"] = list(map(item, BATCH))
+    assert ready(popup)
+    popup["children"][0]["bounds"] = None
+    assert not ready(popup)

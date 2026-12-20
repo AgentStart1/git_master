@@ -1,6 +1,4 @@
 """Native resize and wheel input against the list's actual clipped viewport."""
-import ctypes
-import subprocess
 import sys
 import uuid
 import pytest
@@ -11,22 +9,8 @@ from test_task_status import screenshot
 
 
 def resize(logs, width, height):
-    x, y, physical_width, physical_height = logs.window_geometry()
-    root = find(logs.tree(), "logs-root")["bounds"]
+    logs.resize_client(width, height)
     scale = logs.scale()
-    if sys.platform == "win32":
-        from ctypes import wintypes
-        user32 = ctypes.windll.user32
-        rectangle = wintypes.RECT()
-        user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
-        assert user32.GetWindowRect(logs.window, ctypes.byref(rectangle))
-        frame_width = rectangle.right - rectangle.left - physical_width
-        frame_height = rectangle.bottom - rectangle.top - physical_height
-        assert user32.SetWindowPos(logs.window, 0, 0, 0,
-            round(width * scale) + frame_width, round(height * scale) + frame_height, 0x0002 | 0x0004)
-    else:
-        subprocess.run(["xdotool", "windowsize", str(logs.window),
-            str(round(width * scale)), str(round(height * scale))], check=True, timeout=3)
     tree = logs.wait(lambda t: abs(find(t, "logs-root")["bounds"]["width"] - width * scale) <= 1 and
         abs(find(t, "logs-root")["bounds"]["height"] - height * scale) <= 1, "native client size painted")
     viewport = find(tree, "logs-viewport")["bounds"]

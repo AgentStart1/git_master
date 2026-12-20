@@ -1,6 +1,6 @@
 # 桌面用例与分层验证
 
-以下按迁移前 97 个测试函数列出 159 个参数项。用例名省略文件和函数的 `test_` 前缀。参数按 pytest 的 ID 顺序列出，同一行的每个参数都适用该行的覆盖说明。表中“仅进程内”表示原用例已移除，其他行保留系统验证。迁移后收集 101 项，具体可执行数量受平台限制。
+以下按迁移前 97 个测试函数列出 159 个参数项。用例名省略文件和函数的 `test_` 前缀。参数按 pytest 的 ID 顺序列出，同一行的每个参数都适用该行的覆盖说明。表中“仅进程内”表示原用例已移除，其他行保留系统验证。首次迁移后收集 101 项，增加长短父目录交叉检查和独立窄窗检查后收集 103 项，具体可执行数量受平台限制。
 
 - 以 `cargo test --locked` 运行。组件入口在 `src/ui/component_tests/`，日志入口在 `src/ui/log_viewer/lifecycle.rs`。名称可传给 cargo test 过滤。驱动自身的采样边界与坐标换算由 `python -m pytest tests/unit` 验证。
 - 系统层使用 Windows UIA 或 Linux X11 AT-SPI。Windows 独有原生目录对话框、标题栏拖动、工作区菜单按住用例，Linux 独有 X11 移窗。轮转参数 Windows 使用 atomic-replace 和 archive，Linux 对应 new-year。窗口缩放、滚轮、文件锁、目录链接、剪贴板以及系统动作分别走平台实现。
@@ -62,7 +62,7 @@
 | `modal_access / disabled_worktree_and_remote_actions` | — | 禁用操作 | — | 系统禁用位及动作缺失 |
 | `modal_access / modal_pointer_shield` | False、True | 模态实鼠 | — | 双仓背景命中和屏蔽 |
 | `modal_access / workspace_origin` | top、unopened、empty、failure | 来源回焦 | — | 不同入口真实焦点及清理 |
-| `navigation_gaps / empty_workspace_and_clean_repo_refresh_external_changes` | — | 空目录和外部变动 | `external_refresh_and_untracked_stash` | 仅保留空目录禁用按钮实际点击 |
+| `navigation_gaps / empty_workspace_and_clean_repo_refresh_external_changes` | — | 空目录和外部变动 | `external_refresh_and_untracked_stash` | 同一菜单两项就绪、原生禁用、实鼠拒绝、Esc 回焦。另由 `empty_heading_reserves_count_and_exposes_full_path` 与 `test_narrow_empty_workspace_keeps_count_and_full_path` 核验长路径和仓库数 |
 | `navigation_gaps / special_file_preview_stage_unstage` | renamed、binary、unicode | 特殊文件预览、暂存与撤销 | `special_file_preview_and_unstage` | 仅进程内 |
 | `navigation_gaps / branch_filter_changes_list_and_graph_without_checkout` | — | 筛选列表和画布 | `branch_filter_keeps_list_canvas_and_oid_in_sync` | 仅进程内 |
 | `navigation_gaps / canvas_click_drag_pan_zoom_and_per_repo_view_state` | — | 画布视图 | `dragging_a_node_updates_only_its_saved_world_position`、`line_and_pixel_scroll_zoom_the_canvas_without_panning` | 真实拖拽和跨仓像素位置 |

@@ -178,6 +178,23 @@ class App:
             return tuple(int(values[key]) for key in ("X", "Y", "WIDTH", "HEIGHT"))
         raise AssertionError("Desktop input currently supports Windows and Linux/X11")
 
+    def resize_client(self, width, height):
+        _, _, physical_width, physical_height = self.window_geometry()
+        scale = self.scale()
+        if sys.platform == "win32":
+            from ctypes import wintypes
+            user32 = ctypes.windll.user32
+            rectangle = wintypes.RECT()
+            user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+            assert user32.GetWindowRect(self.window, ctypes.byref(rectangle))
+            frame_width = rectangle.right - rectangle.left - physical_width
+            frame_height = rectangle.bottom - rectangle.top - physical_height
+            assert user32.SetWindowPos(self.window, 0, 0, 0,
+                round(width * scale) + frame_width, round(height * scale) + frame_height, 0x0002 | 0x0004)
+        else:
+            subprocess.run(["xdotool", "windowsize", str(self.window),
+                str(round(width * scale)), str(round(height * scale))], check=True, timeout=3)
+
     def scale(self):
         if sys.platform != "win32":
             return 1.0

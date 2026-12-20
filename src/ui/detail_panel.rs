@@ -174,17 +174,53 @@ impl GitMasterApp {
         if self.scanning {
             return super::state_views::loading("正在扫描仓库…", "已有仓库列表刷新时保留原内容。");
         }
-        let (title, description) = if self.parent_dir.is_none() {
-            ("工作区未打开".to_owned(), "选择包含 Git 仓库的父目录。")
-        } else if self.repos.is_empty() {
-            (
-                format!("{} · 0 个仓库", self.parent_dir.as_ref().unwrap().display()),
-                "当前目录的直接子目录中未发现 Git 仓库。不递归扫描更深目录。",
-            )
-        } else {
-            ("选择一个仓库".to_owned(), "从左侧查看变更与历史。")
+        let mut panel = match self.parent_dir.as_ref() {
+            None => {
+                super::state_views::message("folder", "工作区未打开", "选择包含 Git 仓库的父目录。")
+            }
+            Some(path) if self.repos.is_empty() => {
+                let path = path.display().to_string();
+                let title = div()
+                    .text_size(px(23.0))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .flex()
+                    .w_full()
+                    .justify_center()
+                    .items_center()
+                    .gap(px(8.0))
+                    .child(
+                        div()
+                            .debug_selector(|| "empty-path".into())
+                            .id("empty-path")
+                            .accessibility_id("empty-path")
+                            .role(Role::Label)
+                            .aria_label(path.clone())
+                            .min_w_0()
+                            .text_ellipsis()
+                            .child(path),
+                    )
+                    .child(
+                        div()
+                            .debug_selector(|| "empty-count".into())
+                            .id("empty-count")
+                            .accessibility_id("empty-count")
+                            .role(Role::Heading)
+                            .aria_label("0 个仓库")
+                            .flex_shrink_0()
+                            .whitespace_nowrap()
+                            .child("· 0 个仓库"),
+                    );
+                super::state_views::message_with_title(
+                    "folder",
+                    title,
+                    "当前目录的直接子目录中未发现 Git 仓库。不递归扫描更深目录。",
+                )
+                .min_w_0()
+            }
+            Some(_) => {
+                super::state_views::message("folder", "选择一个仓库", "从左侧查看变更与历史。")
+            }
         };
-        let mut panel = super::state_views::message("folder", &title, description);
         if self.parent_dir.is_none() || self.repos.is_empty() {
             panel =
                 panel.child(

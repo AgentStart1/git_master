@@ -159,3 +159,34 @@ fn answer(window: &mut VisualTestContext, confirm: bool, key: &'static str) {
 mod history;
 mod sync;
 mod worktree;
+
+#[gpui::test]
+fn empty_heading_reserves_count_and_exposes_full_path(cx: &mut TestAppContext) {
+    let (app, window) = cx.add_window_view(|_, _| GitMasterApp::new());
+    window.simulate_accessibility_activation();
+    for prefix in ["a".to_owned(), "parent".repeat(45)] {
+        let path = Path::new(&prefix).join("empty");
+        app.update(window, |a, cx| {
+            a.parent_dir = Some(path.clone());
+            cx.notify();
+        });
+        let dump = tree(window);
+        let nodes = dump["nodes"].as_object().unwrap();
+        for (role, label) in [("Label", path.to_str().unwrap()), ("Heading", "0 个仓库")] {
+            assert!(
+                nodes
+                    .values()
+                    .any(|n| n["aria"]["role"] == role && n["aria"]["label"] == label),
+                "{label}"
+            );
+        }
+        let name = window.debug_bounds("empty-path").unwrap();
+        let count = window.debug_bounds("empty-count").unwrap();
+        let width = window.update(|w, _| w.viewport_size().width);
+        assert!(name.origin.x >= gpui::px(0.) && name.size.width > gpui::px(0.));
+        assert!(
+            name.right() <= count.origin.x && count.right() <= width,
+            "{name:?} {count:?} {width:?}"
+        );
+    }
+}

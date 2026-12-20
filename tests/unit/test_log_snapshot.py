@@ -42,7 +42,8 @@ def test_continuous_changes_fail_within_three_attempts(monkeypatch):
 
 @pytest.mark.parametrize("sample,reason", [
     (("自动读取", 7, True, None), "expected 手动刷新"),
-    (("手动刷新", 7, False, None), "unexpected native read error"),
+    (("手动刷新", 7, False, None), "expected native read failure"),
+    (("手动刷新", 7, True, True), "first refresh failed"),
     (("自动读取", 8, True, None), "missed refresh"),
     (("手动刷新", 7, False, False), "unexpected native buffer"),
 ])

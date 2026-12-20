@@ -333,6 +333,84 @@ mod tests {
         assert!(cx.windows().is_empty());
     }
 
+    #[gpui::test]
+    fn logs_accesskit_tree(cx: &mut TestAppContext) {
+        let parent = cx.new(|_| GitMasterApp::new());
+        let (logs, cx) = cx.add_window_view(|window, cx| {
+            LogsWindow::new(
+                window.window_handle().window_id(),
+                parent.downgrade(),
+                1,
+                cx,
+            )
+        });
+        cx.simulate_accessibility_activation();
+
+        // Resolve each relationship from this frame. GPUI assigns fresh short ids
+        // to the nodes in each dump, and provenance is debug-build only.
+        use serde_json::Value;
+        fn child<'a>(tree: &'a Value, parent: &Value, role: &str, name: &str) -> &'a Value {
+            let mut matches = parent["children"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|id| &tree["nodes"][id.as_str().unwrap()])
+                .filter(|node| node["aria"]["role"] == role && node["aria"]["label"] == name);
+            let node = matches
+                .next()
+                .unwrap_or_else(|| panic!("missing {role} {name}"));
+            assert!(matches.next().is_none(), "duplicate {role} {name}");
+            node
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sample.log");
+        std::fs::write(&path, "first row").unwrap();
+        for loaded in [false, true] {
+            logs.update(cx, |view, cx| {
+                if loaded {
+                    view.selected_file = Some(path.clone());
+                    view.refresh(true, cx);
+                }
+                cx.notify();
+            });
+            cx.run_until_parked();
+            let dump = cx.update(|window, _| window.debug_a11y_tree_json().unwrap());
+            let tree: Value = serde_json::from_str(&dump).unwrap();
+            let root = &tree["nodes"][tree["root"].as_str().unwrap()];
+            assert_eq!(root["aria"]["role"], "Window");
+            let panel = child(&tree, root, "Group", "操作日志窗口");
+            let status = child(&tree, panel, "Status", "正在跟随最新日志");
+            let refresh = child(&tree, panel, "Button", "刷新");
+            let copy = child(&tree, panel, "Button", "复制当前显示");
+            let content = child(&tree, panel, "Group", "操作日志");
+            let list = child(&tree, content, "ListBox", "日志行");
+            let text = if loaded {
+                "first row"
+            } else {
+                "Loading application logs…"
+            };
+            let row = child(&tree, list, "ListBoxOption", text);
+            assert_eq!(list["aria"]["description"], "跟随中");
+            assert_eq!(row["aria"]["selected"], false);
+            assert_eq!(row["aria"]["position_in_set"], 1);
+            assert_eq!(row["aria"]["on_action"], serde_json::json!(["Click"]));
+            let actions = refresh["aria"]["on_action"].as_array().unwrap();
+            for action in ["Click", "Focus"] {
+                assert!(actions.iter().any(|a| a == action));
+            }
+            if loaded {
+                let stamp = status["aria"]["description"].as_str().unwrap();
+                assert!(stamp.starts_with("手动刷新 ") && stamp.ends_with("第 1 次"));
+                assert_eq!(copy["aria"]["on_action"], refresh["aria"]["on_action"]);
+            } else {
+                assert_eq!(status["aria"]["description"], "等待刷新");
+                assert_eq!(copy["aria"]["description"], "当前不可用");
+                assert!(copy["aria"].get("on_action").is_none());
+            }
+        }
+    }
+
     #[gpui::test(iterations = 4)]
     fn real_reads_coalesce_and_preserve_the_first_rotation_result(cx: &mut TestAppContext) {
         cx.skip_drawing();
@@ -363,8 +441,24 @@ mod tests {
             }
             assert_eq!(view.revision, start + 1);
             assert!(view.manual_requested);
+            assert!(view.reading && !view.reading_manually);
         })
         .unwrap();
+
+        // Stop between the automatic completion and the queued manual result.
+        // A later successful read must not hide an incorrect first result.
+        let entity = logs.entity(cx).unwrap();
+        while entity.read_with(cx, |view, _| view.completed_reads == start) {
+            assert!(cx.executor().tick(), "lost automatic read");
+        }
+        entity.read_with(cx, |view, _| {
+            assert_eq!(view.completed_reads, start + 1);
+            assert_eq!(view.revision, start + 2);
+            assert!(view.last_refresh.as_ref().unwrap().starts_with("自动读取 "));
+            assert!(view.reading && view.reading_manually && !view.manual_requested);
+            assert!(view.viewer.refresh_error.is_none());
+            assert_eq!(view.viewer.pending.as_ref().unwrap().text, "rotated");
+        });
         cx.run_until_parked();
         logs.update(cx, |view, _, cx| {
             assert_eq!(view.revision, start + 2);
@@ -380,6 +474,8 @@ mod tests {
         cx.run_until_parked();
         logs.update(cx, |view, _, cx| {
             assert_eq!(view.revision, start + 3);
+            assert_eq!(view.completed_reads, start + 3);
+            assert!(view.last_refresh.as_ref().unwrap().starts_with("自动读取 "));
             assert!(
                 view.viewer
                     .refresh_error
@@ -397,6 +493,7 @@ mod tests {
         cx.run_until_parked();
         logs.update(cx, |view, window, _| {
             assert_eq!(view.completed_reads, start + 4);
+            assert!(view.last_refresh.as_ref().unwrap().starts_with("自动读取 "));
             assert!(view.viewer.refresh_error.is_none());
             assert_eq!(view.viewer.state.display_text(), "original");
             view.viewer.resume();

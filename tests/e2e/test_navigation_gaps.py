@@ -31,8 +31,12 @@ def empty_folder(parent, long_path):
 @pytest.mark.parametrize("long_path", [False, True], ids=["short", "long"])
 def test_empty_workspace_rejects_native_batch_clicks(app_factory, isolated_git, long_path):
     import pyautogui
-    app = app_factory(empty_folder(isolated_git, long_path))
-    before = app.tree()
+    folder = empty_folder(isolated_git, long_path)
+    app = app_factory(folder)
+    before = app.wait(lambda t: find(t, "empty-path") and find(t, "empty-count"), "empty heading")
+    path = find(before, "empty-path")["text"]
+    assert path and Path(path).is_absolute() and Path(path).resolve() == folder.resolve()
+    assert find(before, "empty-count")["text"] == "0 个仓库"
     assert not find(before, "repo-0")
     revision = before["state"]["status_revision"]
     start = time.monotonic()
@@ -76,6 +80,7 @@ def test_narrow_empty_workspace_keeps_count_and_full_path(app_factory, isolated_
                     all((find(t, k) or {}).get("bounds") for k in ("empty-path", "empty-count")),
                     "narrow empty workspace heading")
     path, count = find(tree, "empty-path"), find(tree, "empty-count")
+    assert path["text"] and Path(path["text"]).is_absolute()
     assert Path(path["text"]).resolve() == folder.resolve()
     assert count["text"] == "0 个仓库"
     a, b = path["bounds"], count["bounds"]

@@ -174,9 +174,12 @@ fn empty_heading_reserves_count_and_exposes_full_path(cx: &mut TestAppContext) {
         let nodes = dump["nodes"].as_object().unwrap();
         for (role, label) in [("Label", path.to_str().unwrap()), ("Heading", "0 个仓库")] {
             assert!(
-                nodes
-                    .values()
-                    .any(|n| n["aria"]["role"] == role && n["aria"]["label"] == label),
+                nodes.values().any(|n| {
+                    let aria = &n["aria"];
+                    aria["role"] == role
+                        && aria["label"] == label
+                        && (role != "Label" || aria["value"] == label)
+                }),
                 "{label}"
             );
         }

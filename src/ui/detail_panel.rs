@@ -194,6 +194,8 @@ impl GitMasterApp {
                             .id("empty-path")
                             .accessibility_id("empty-path")
                             .role(Role::Label)
+                            // AccessKit consumers derive Label's accessible name from its value.
+                            .aria_value(path.clone())
                             .aria_label(path.clone())
                             .min_w_0()
                             .text_ellipsis()

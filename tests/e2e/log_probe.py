@@ -3,6 +3,7 @@ import json
 import hashlib
 import sys
 import time
+import threading
 import uuid
 
 from accessibility import live_description, revision
@@ -17,6 +18,10 @@ class LogProbe:
         self.token = uuid.uuid4().hex[:12]
         from driver import wait_for
         self.closed = False
+        if sys.platform != "win32":
+            assert threading.current_thread() is threading.main_thread()
+            self.calls = logs.listeners.enter_context(
+                (logs.artifacts / "native-calls.jsonl").open("ab", buffering=0))
         logs.listeners.callback(setattr, self, "closed", True)
         self.nodes = nodes = wait_for(lambda: bind_controls(logs), description="log controls")
         self.interruptions = 0
@@ -39,6 +44,31 @@ class LogProbe:
                    event=event, **fields)
         with (self.logs.artifacts / "native-refresh.jsonl").open("a", encoding="utf8") as out:
             print(json.dumps(row, ensure_ascii=False), file=out)
+
+    def pump(self):
+        if sys.platform != "win32":
+            self.wake.pump()
+
+    def call(self, stage, api, operation, index=None):
+        if sys.platform == "win32":
+            return operation()
+        assert threading.current_thread() is threading.main_thread() and not self.closed
+        started = time.perf_counter()
+        fields = dict(window=self.token, thread=threading.get_native_id(), stage=stage,
+                      api=api, index=index, ms=round((started - self.start) * 1000, 2))
+
+        def write(**extra):
+            self.calls.write((json.dumps({**fields, **extra}) + "\n").encode())
+
+        write(event="enter")
+        try:
+            value = operation()
+        except Exception as error:
+            write(event="error", error=type(error).__name__,
+                  elapsed_ms=round((time.perf_counter() - started) * 1000, 2))
+            raise
+        write(event="return", elapsed_ms=round((time.perf_counter() - started) * 1000, 2))
+        return value
 
     def point(self, key, fraction, scroll):
         from driver import wait_for
@@ -88,6 +118,8 @@ class LogProbe:
     def expect(self, kind, *, error, number=None, pending=None, newer_than=0):
         deadline = time.perf_counter() + 4
         while time.perf_counter() < deadline:
+            if hasattr(self, "wake"):
+                self.pump()
             result = self.sample(pending is not None)
             if result:
                 actual, seq, failed, buffered = result
@@ -102,7 +134,8 @@ class LogProbe:
                         assert buffered == pending, "unexpected native buffer state"
                     return seq
             self.wake.wait(0.01)
-            self.wake.clear()
+            if sys.platform == "win32":
+                self.wake.clear()
         raise AssertionError(f"no stable native {kind} completion")
 
     def fresh_auto(self, error):

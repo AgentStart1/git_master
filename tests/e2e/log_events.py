@@ -1,6 +1,8 @@
 """A notification wakes the sampler. A payload alone never proves a read error."""
 import sys
 import threading
+import time
+from collections import deque
 
 from accessibility import revision
 
@@ -53,24 +55,63 @@ def subscribe(probe):
     else:
         import pyatspi
         from gi.repository import GLib
-        loop = GLib.MainLoop()
-
-        def changed(event):
-            if event.source == status:
-                status.clear_cache()
-                received(str(event.type), event.any_data, status.description, status.name)
-
-        kinds = ("object:property-change:accessible-description", "object:property-change:accessible-name")
-        pyatspi.Registry.registerEventListener(changed, *kinds)
-        thread = threading.Thread(target=loop.run, daemon=True)
-        thread.start()
-
-        def close():
-            pyatspi.Registry.deregisterEventListener(changed, *kinds)
-            loop.quit()
-            thread.join(timeout=3)
-            assert not thread.is_alive(), "AT-SPI listener did not exit"
-
-        probe.logs.listeners.callback(close)
+        wake = AtspiPump(probe, pyatspi.Registry, GLib.MainContext.default())
+        probe.logs.listeners.callback(wake.close)
     probe.record("subscribed", platform=sys.platform)
     return wake
+
+
+class AtspiPump:
+    """Run the default GLib context only between samples on the test thread."""
+
+    kinds = ("object:property-change:accessible-description", "object:property-change:accessible-name")
+
+    def __init__(self, probe, registry, context):
+        assert threading.current_thread() is threading.main_thread()
+        self.probe = probe
+        self.registry = registry
+        self.context = context
+        self.inbox = deque()
+        self.active = True
+        self.callback = self.changed
+        self.registry.registerEventListener(self.callback, *self.kinds)
+
+    def changed(self, event):
+        # Synchronous AT-SPI calls can themselves dispatch signals. Never query
+        # the source here, even for diagnostics. The bound proxy identifies it.
+        if self.active and event.source == self.probe.status:
+            payload = event.any_data
+            self.inbox.append((time.perf_counter(), str(event.type),
+                               revision(payload) if isinstance(payload, str) else None))
+
+    def pump(self):
+        assert threading.current_thread() is threading.main_thread() and self.active
+        deadline = time.perf_counter() + 0.003
+        for _ in range(16):
+            if self.inbox or time.perf_counter() >= deadline or not self.context.iteration(False):
+                break
+        notified = bool(self.inbox)
+        while self.inbox:
+            when, prop, payload = self.inbox.popleft()
+            self.probe.record("notification", prop=prop, payload=payload,
+                              received_ms=round((when - self.probe.start) * 1000, 2))
+        return notified
+
+    def wait(self, timeout):
+        deadline = time.perf_counter() + timeout
+        while not self.pump():
+            left = deadline - time.perf_counter()
+            if left <= 0:
+                return
+            time.sleep(min(0.002, left))
+
+    def close(self):
+        assert threading.current_thread() is threading.main_thread()
+        if not self.active:
+            return
+        self.active = False
+        try:
+            self.registry.deregisterEventListener(self.callback, *self.kinds)
+        finally:
+            self.inbox.clear()
+        self.probe.record("unsubscribed")

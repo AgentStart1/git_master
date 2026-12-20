@@ -343,15 +343,19 @@ class App:
             (self.artifacts / "logs-screenshot-error.txt").write_text(str(error), encoding="utf-8")
 
     def close(self):
-        self.listeners.close()
-        if self.proc.poll() is None:
-            self.proc.terminate()
+        try:
+            self.listeners.close()
+        finally:
             try:
-                self.proc.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                self.proc.kill()
-                self.proc.wait(timeout=5)
-        self.output.close()
+                if self.proc.poll() is None:
+                    self.proc.terminate()
+                    try:
+                        self.proc.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        self.proc.kill()
+                        self.proc.wait(timeout=5)
+            finally:
+                self.output.close()
 
 
 def git(repo, *args, check=True):

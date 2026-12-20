@@ -1,5 +1,8 @@
 from pathlib import Path
+import json
 import os
+import time
+from contextlib import ExitStack
 import subprocess
 import sys
 import tempfile
@@ -59,18 +62,41 @@ def app_factory(binary, request, isolated_git):
         apps.append(app)
         return app
     yield launch
-    for app in apps:
+    with ExitStack() as cleanup:
+        for app in apps:
+            cleanup.callback(app.close)
         if getattr(request.node, "failed", False):
-            app.save_failure()
-        app.close()
+            for app in apps:
+                app.save_failure()
 
 
 @pytest.hookimpl(hookwrapper=True)
 def pytest_runtest_makereport(item, call):
     outcome = yield
     report = outcome.get_result()
+    if item.config.getoption("setupplan"):
+        return
+    # JUnit may never be finalized if a later native call aborts Python.
+    if not hasattr(item, "phase_dir"):
+        parent = Path(item.config.getoption("--artifacts")) / item.name
+        parent.mkdir(parents=True, exist_ok=True)
+        item.phase_dir = Path(tempfile.mkdtemp(prefix="phases-", dir=parent))
+    entry = dict(phase=report.when, outcome=report.outcome, pid=os.getpid(),
+                 node=item.nodeid, time=time.time())
     if report.failed:
         item.failed = True
+        if call.excinfo:
+            entry.update(error=call.excinfo.typename, stack=[
+                (Path(frame.path).name, frame.lineno + 1, frame.name)
+                for frame in call.excinfo.traceback if Path(frame.path).parent.name == "e2e"])
+        # Never include assertion values in the shareable phase record.
+        with (item.phase_dir / f".{report.when}.longrepr").open("x", encoding="utf8") as out:
+            out.write(report.longreprtext)
+            out.flush()
+            os.fsync(out.fileno())
+    with (item.phase_dir / "phases.jsonl").open("a", encoding="utf8") as out:
+        print(json.dumps(entry), file=out, flush=True)
+        os.fsync(out.fileno())
 
 
 @pytest.fixture(scope="session")

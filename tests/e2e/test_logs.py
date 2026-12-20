@@ -31,6 +31,7 @@ def open_logs(app):
 
     def tree():
         started = time.perf_counter()
+        logs.probe.pump()
         value = stable_view(logs.probe)
         # Capture the observation handed to the assertion, not a later failure-time read.
         if value and find(value, "logs-panel"):

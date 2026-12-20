@@ -28,7 +28,7 @@ def status(tree):
     return (find(tree, "status-message") or {}).get("text", "")
 
 
-def wait_for(predicate, *, timeout=15, description="condition"):
+def wait_for(predicate, *, timeout=15, description="condition", transient=(OSError, ValueError, KeyError)):
     deadline = time.monotonic() + timeout
     last = None
     while time.monotonic() < deadline:
@@ -36,7 +36,7 @@ def wait_for(predicate, *, timeout=15, description="condition"):
             value = predicate()
             if value:
                 return value
-        except (OSError, ValueError, KeyError) as error:
+        except transient as error:
             last = error
         time.sleep(0.05)
     raise AssertionError(f"Timed out waiting for {description}; last error: {last}")
@@ -281,7 +281,10 @@ class App:
 
     def scroll(self, node_id, steps):
         import pyautogui
-        pyautogui.moveTo(*self.point(node_id, (0.9, 0.7), scroll=True))
+        point = self.point(node_id, (0.9, 0.7), scroll=True)
+        if getattr(self, "probe", None):
+            self.probe.record("wheel", control=node_id, point=point, steps=steps)
+        pyautogui.moveTo(*point)
         # PyAutoGUI 0.9.54 forwards raw wheel units on Windows; one notch is 120.
         pyautogui.scroll(steps * 120 if sys.platform == "win32" else steps)
 
@@ -325,14 +328,6 @@ class App:
             (self.artifacts / "screenshot-error.txt").write_text(str(error), encoding="utf-8")
 
         try:
-            probe = getattr(self, "log_probe", None)
-            logs = snapshot(self.proc.pid, "Git Master · 操作日志",
-                            probe.logs.expected_window if probe else None, probe)
-            if logs:
-                (self.artifacts / "logs-view-tree.json").write_text(json.dumps(logs, ensure_ascii=False, indent=2), encoding="utf-8")
-        except Exception as error:
-            (self.artifacts / "logs-diagnostics-error.txt").write_text(str(error), encoding="utf-8")
-        try:
             import copy
             import pyautogui
             log_window = copy.copy(self)
@@ -341,6 +336,14 @@ class App:
             pyautogui.screenshot(region=(x, y, width, height)).save(self.artifacts / "logs-window.png")
         except Exception as error:
             (self.artifacts / "logs-screenshot-error.txt").write_text(str(error), encoding="utf-8")
+        try:
+            probe = getattr(self, "log_probe", None)
+            logs = snapshot(self.proc.pid, "Git Master · 操作日志",
+                            probe.logs.expected_window if probe else None, probe)
+            if logs:
+                (self.artifacts / "logs-view-tree.json").write_text(json.dumps(logs, ensure_ascii=False, indent=2), encoding="utf-8")
+        except Exception as error:
+            (self.artifacts / "logs-diagnostics-error.txt").write_text(str(error), encoding="utf-8")
 
     def close(self):
         try:

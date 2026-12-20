@@ -52,6 +52,8 @@ def test_first_native_result_cannot_be_replaced(sample, reason):
 
     probe = LogProbe.__new__(LogProbe)
     probe.record = lambda *args, **fields: None
+    probe.pump = lambda: None
+    probe.call = lambda stage, api, operation: operation()
     queued = sample[3] is not None
     samples = iter([sample, ("手动刷新", 7, not queued, True)])
     probe.sample = lambda viewport: next(samples)

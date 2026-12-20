@@ -60,7 +60,7 @@ class Display:
     copy_enabled: bool
 
 
-def display(probe, trace):
+def display(probe, trace, *, paired=False):
     """Bracket only the native properties, never wait for a blocked read to finish."""
     before = live_description(probe.status)
     trace.append(before)
@@ -76,7 +76,7 @@ def display(probe, trace):
                    probe.nodes["logs-copy"].enabled)
     after = live_description(probe.status)
     trace.append(after)
-    if before != after:
+    if before != after and not paired:
         raise InterruptedView("refresh crossed display properties")
     assert data.status and isinstance(data.body, str)
     assert data.follow in ("暂停跟随", "继续跟随")
@@ -86,44 +86,113 @@ def display(probe, trace):
     return after, data
 
 
-def children(native):
+def children(probe, parent):
     if WINDOWS:
-        return native.children()
-    native.clear_cache()
-    return list(native)
+        yield from parent.children()
+        return
+    # Avoid pyatspi Accessible_getitem's implicit iteration over a changing list.
+    def count():
+        parent.clear_cache()
+        return probe.call("list", "child-count", parent.get_child_count)
 
-
-def rows(viewport):
-    """Only traverse the list subtree, with no cached virtual items."""
-    stack = children(viewport)
-    while stack:
-        native = stack.pop()
-        if native is None:
+    size = count()
+    for i in range(size):
+        try:
+            child = probe.call("list", "child-at-index", lambda: parent.get_child_at_index(i), i)
+        except (IndexError, ValueError):
+            if count() != size:
+                raise InterruptedView("child count changed")
+            raise
+        if child is None:
             raise InterruptedView("row removed during enumeration")
-        if not WINDOWS:
-            native.clear_cache()
-        key = identifier(native)
+        yield child
+    if count() != size:
+        raise InterruptedView("child count changed")
+
+
+def defunct(native):
+    import pyatspi
+    native.clear_cache()
+    return native.getState().contains(pyatspi.STATE_DEFUNCT)
+
+
+def row_property(probe, native, api, operation, index=None):
+    try:
+        return probe.call("row", api, operation, index)
+    except InterruptedView:
+        raise
+    except Exception as error:
+        if WINDOWS:
+            removed = getattr(error, "hresult", None) == -2147220991
+        else:
+            # Never treat a missing interface on a live row as transient.
+            if not (isinstance(error, (NotImplementedError, ValueError))
+                    or type(error).__module__.startswith("gi.")
+                    or isinstance(error, AssertionError) and str(error) == "defunct log node"):
+                raise
+            removed = probe.call("row", "defunct-after-error", lambda: defunct(native), index)
+        if removed:
+            raise InterruptedView("virtual row removed during property read") from error
+        raise
+
+
+def rows(probe, parent, viewport, compact):
+    partial = full = False
+    top = viewport["y"]
+    bottom = top + viewport["height"]
+    for native in children(probe, parent):
+        if not WINDOWS and probe.call("row", "defunct", lambda: defunct(native)):
+            raise InterruptedView("defunct virtual row")
+        key = row_property(probe, native, "id", lambda: identifier(native))
         if not key.startswith("logs-row-"):
-            stack.extend(children(native))
+            yield from rows(probe, native, viewport, compact)
             continue
+        index = int(key.removeprefix("logs-row-"))
         item = Control("", "", (), False, native)
-        yield dict(id=key, text=name(native), description=live_description(native),
-                   bounds=bounds(item))
+        rect = row_property(probe, native, "component-extents", lambda: bounds(item), index)
+        y, end = rect["y"], rect["y"] + rect["height"]
+        visible = end > top and y < bottom
+        inside = y >= top and end <= bottom
+        row = dict(id=key, bounds=rect)
+        if not compact or (visible and not partial) or (inside and not full) or index == compact - 1:
+            row.update(text=row_property(probe, native, "name", lambda: name(native), index),
+                       description=row_property(probe, native, "description",
+                                                lambda: live_description(native), index))
+        partial |= visible
+        full |= inside
+        yield row
 
 
-def geometry(probe):
-    nodes = probe.nodes
+def layout(probe, viewport, compact):
+    result = list(rows(probe, probe.viewport, viewport, compact))
+    if not result:
+        raise InterruptedView("no virtual rows")
+    for previous, current in zip(result, result[1:]):
+        if int(current["id"].removeprefix("logs-row-")) != int(previous["id"].removeprefix("logs-row-")) + 1:
+            raise InterruptedView("virtual rows missing or out of order")
+        rect = previous["bounds"]
+        if rect["y"] + rect["height"] > current["bounds"]["y"]:
+            raise InterruptedView("overlapping virtual rows")
+    return result
+
+
+def geometry(probe, compact=0):
     frame = {}
-    for key in ("logs-window", "logs-content", "logs-viewport", "logs-status", "logs-follow",
-                "logs-refresh", "logs-copy", "logs-close", "logs-theme-light", "logs-theme-dark"):
-        if key in nodes:
-            frame[key] = dict(id=key, bounds=bounds(nodes[key]))
-    for row in rows(probe.viewport):
-        if row["id"] in frame:
-            raise InterruptedView("duplicate painted row")
-        frame[row["id"]] = row
-    if bounds(nodes["logs-viewport"]) != frame["logs-viewport"]["bounds"]:
+    keys = ("logs-window", "logs-content", "logs-viewport", "logs-status", "logs-follow",
+            "logs-refresh", "logs-copy", "logs-close", "logs-theme-light", "logs-theme-dark")
+    for key in keys:
+        if key in probe.nodes:
+            frame[key] = dict(id=key, bounds=probe.call("control", key, lambda: bounds(probe.nodes[key])))
+    viewport = frame["logs-viewport"]["bounds"]
+    first = layout(probe, viewport, compact)
+    if first != layout(probe, viewport, compact):
+        raise InterruptedView("virtual rows changed during measurement")
+    if probe.call("control", "viewport-after", lambda: bounds(probe.nodes["logs-viewport"])) != viewport:
         raise InterruptedView("viewport moved during measurement")
+    for row in first:
+        if "text" in row:
+            frame[row["id"]] = row
+    frame["logs-viewport"]["painted_rows"] = len(first)
     return frame
 
 
@@ -139,7 +208,7 @@ def verify_rows(frame, body):
                 raise InterruptedView("inconsistent last row")
 
 
-def assemble(frame, stamp, data):
+def assemble(frame, stamp, data, *, completed=True):
     frame["logs-content"]["text"] = data.body
     frame["logs-viewport"]["description"] = data.viewport
     frame["logs-select"] = dict(id="logs-select", description=data.path)
@@ -149,43 +218,46 @@ def assemble(frame, stamp, data):
     if data.truncated:
         frame["logs-truncated"] = dict(id="logs-truncated")
     root = dict(id="logs-root", bounds=frame["logs-window"]["bounds"],
-                children=list(frame.values()), state=dict(refresh=stamp, completed=bool(revision(stamp))))
+                children=list(frame.values()), state=dict(refresh=stamp, completed=completed and bool(revision(stamp))))
     return finish_log_tree(root, frame)
 
 
-def stable_view(probe):
+def stable_view(probe, *, marker=None, published=False, settling=False):
     """Accept a later completed poll only if both independently read displays agree."""
     started = time.perf_counter()
     trace = []
     stage = "before"
     assert not probe.closed, "closed log window"
     try:
-        first, before = display(probe, trace)
+        first, before = probe.call(stage, "display", lambda: display(probe, trace, paired=settling))
+        if marker is not None:
+            if published and revision(first):
+                assert "Cannot read" not in before.status, "native read error before publication"
+            if not before.path or marker not in before.body or (published and not revision(first)):
+                return None
         stage = "geometry"
-        frame = geometry(probe)
+        count = sum(max(1, (len(line) + 511) // 512) for line in before.body.split("\n"))
+        frame = geometry(probe, count if settling else 0)
         stage = "after"
-        last, after = display(probe, trace)
-        if first != last:
-            a, b = revision(first), revision(last)
-            if not a or not b or a[0] != b[0] or b[1] <= a[1]:
+        last, after = probe.call(stage, "display", lambda: display(probe, trace, paired=settling))
+        # Settling measures only the paused display. Never infer a completion
+        # from it. Exact read assertions use LogProbe's separate strict bracket.
+        if len(set(trace)) > 1:
+            stamps = [revision(value) for value in trace
+                      if not (settling and value == "正在自动读取")]
+            if (any(not stamp or stamp[0] != "自动读取" for stamp in stamps)
+                    or any(a[1] > b[1] for a, b in zip(stamps, stamps[1:]))):
                 raise InterruptedView("incompatible refresh transition")
         if before != after:
             raise InterruptedView("display changed around geometry")
         stage = "rows"
         verify_rows(frame, after.body)
-        return assemble(frame, last, after)
+        return assemble(frame, last, after, completed=not settling)
     except Exception as error:
         probe.interruptions += 1
         probe.record("discard", stage=stage, stamps=trace,
                      reason=str(error) if isinstance(error, InterruptedView) else type(error).__name__,
                      duration_ms=round((time.perf_counter() - started) * 1000, 2))
-        if WINDOWS:
-            if getattr(error, "hresult", None) == -2147220991:
-                raise InterruptedView("virtual row removed") from error
-        elif type(error).__module__.startswith("gi."):
-            from gi.repository import GLib
-            if isinstance(error, GLib.Error):
-                raise InterruptedView("AT-SPI row changed") from error
         raise
     finally:
         probe.last_trace = trace

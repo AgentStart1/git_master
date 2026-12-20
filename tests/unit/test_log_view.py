@@ -27,16 +27,17 @@ def frame():
 def observer(monkeypatch, samples):
     events = []
     probe = SimpleNamespace(closed=False, interruptions=0, events=events,
+                            call=lambda stage, api, op, index=None: op(),
                             record=lambda kind, **data: events.append((kind, data)))
     readings = iter(samples)
 
-    def display(_, trace):
+    def display(_, trace, *, paired):
         refresh, data = next(readings)
         trace.extend([refresh, refresh])
         return refresh, data
 
     monkeypatch.setattr(log_view, "display", display)
-    monkeypatch.setattr(log_view, "geometry", lambda _: frame())
+    monkeypatch.setattr(log_view, "geometry", lambda _, count: frame())
     return probe
 
 
@@ -105,7 +106,8 @@ def test_anchor_requires_continuous_two_seconds(monkeypatch, gap):
     now = 0
     monkeypatch.setattr(logs.time, "monotonic", lambda: now)
 
-    def wait(predicate, _):
+    def wait(predicate, _, *, settling):
+        assert settling
         nonlocal now
         results = []
         for i, now in enumerate([0, 1.9, 2.1, 4.0, 4.2]):
@@ -152,3 +154,95 @@ def test_root_and_binding_skip_rows_and_reject_a_replacement(monkeypatch):
     logs_window = SimpleNamespace(expected_window=2, proc=SimpleNamespace(pid=6))
     with pytest.raises(AssertionError, match="different log window"):
         log_view.bind_controls(logs_window)
+
+
+def test_publication_does_not_enumerate_old_rows(monkeypatch):
+    probe = observer(monkeypatch, [(stamp(1), DISPLAY)])
+    monkeypatch.setattr(log_view, "geometry", lambda *_: pytest.fail("premature list read"))
+    assert log_view.stable_view(probe, marker="replacement", published=True) is None
+
+
+def test_settling_does_not_claim_a_completion(monkeypatch):
+    probe = observer(monkeypatch, [("正在自动读取", DISPLAY), (stamp(3), DISPLAY)])
+    tree = log_view.stable_view(probe, settling=True)
+    assert logs.anchor(tree) == (0, "row", 10)
+    assert not logs.log_state(tree)["completed"]
+
+
+def measured(index, y, text):
+    return dict(id=f"logs-row-{index}", bounds=dict(y=y, height=20), text=text, description="")
+
+
+@pytest.mark.parametrize("mutation", ["overlap", "reverse", "missing", "move", "rename", "withdraw"])
+def test_reject_layout_change_even_with_fixed_viewport_and_body(monkeypatch, mutation):
+    first = [measured(0, 0, "a"), measured(1, 20, "b")]
+    second = [measured(0, 0, "a"), measured(1, 20, "b")]
+    if mutation == "overlap":
+        first[1]["bounds"]["y"] = 0
+        second = first
+    elif mutation == "reverse":
+        second.reverse()
+    elif mutation == "missing":
+        second[1]["id"] = "logs-row-2"
+    elif mutation == "move":
+        second[1]["bounds"]["y"] += 1
+    elif mutation == "rename":
+        second[0]["text"] = "other"
+    else:
+        second.pop()
+    frames = iter([first, second])
+    monkeypatch.setattr(log_view, "rows", lambda *_: iter(next(frames)))
+    probe = SimpleNamespace(nodes={"logs-viewport": SimpleNamespace(live_bounds=lambda: (0, 0, 40, 40))},
+                            viewport=object(), call=lambda stage, api, op, index=None: op())
+    with pytest.raises(log_view.InterruptedView):
+        log_view.geometry(probe)
+
+
+@pytest.mark.parametrize("removed", [False, True])
+@pytest.mark.parametrize("failure", [NotImplementedError, ValueError, RuntimeError])
+def test_only_confirmed_removal_can_interrupt_a_native_property(monkeypatch, removed, failure):
+    monkeypatch.setattr(log_view, "WINDOWS", False)
+    monkeypatch.setattr(log_view, "defunct", lambda _: removed)
+    probe = SimpleNamespace(call=lambda stage, api, op, index=None: op())
+
+    def fail():
+        raise failure("native call")
+
+    expected = log_view.InterruptedView if removed and failure is not RuntimeError else failure
+    with pytest.raises(expected):
+        log_view.row_property(probe, object(), "component-extents", fail)
+
+
+def test_atspi_withdrawal_discards_frame_and_reacquires_both_lists(monkeypatch):
+    monkeypatch.setattr(log_view, "WINDOWS", False)
+    real_geometry = log_view.geometry
+    probe = observer(monkeypatch, [(stamp(1), DISPLAY)] * 3)
+    calls = []
+
+    def acquire(index):
+        row = SimpleNamespace(clear_cache=lambda: None, get_accessible_id=lambda: "logs-row-0",
+                              name="row", live_bounds=lambda: (0, 0, 10, 20))
+        calls.append(row)
+        return row
+
+    parent = SimpleNamespace(clear_cache=lambda: None, get_child_count=lambda: 1,
+                             get_child_at_index=acquire, live_bounds=lambda: (0, 0, 10, 20))
+    probe.viewport = parent
+    probe.nodes = {key: parent for key in frame() if not key.startswith("logs-row-")}
+    monkeypatch.setattr(log_view, "defunct", lambda _: False)
+    monkeypatch.setattr(log_view.Control, "live_bounds", lambda self: self.native.live_bounds())
+
+    def description(native):
+        if len(calls) == 1:
+            monkeypatch.setattr(log_view, "defunct", lambda n: n is native)
+            raise AssertionError("defunct log node")
+        return "日志末尾"
+
+    monkeypatch.setattr(log_view, "live_description", description)
+    # Use the real geometry path with only the native adapters replaced.
+    monkeypatch.setattr(log_view, "geometry", real_geometry)
+    with pytest.raises(log_view.InterruptedView, match="removed"):
+        log_view.stable_view(probe)
+    assert probe.interruptions == 1 and probe.events[0][1]["stage"] == "geometry"
+    assert logs.end_visible(log_view.stable_view(probe))
+    assert len({id(n) for n in calls}) == 3

@@ -27,6 +27,7 @@ def test_owner_pumps_only_bound_notifications_without_accessing_status():
     for _ in range(3):
         status = object()  # No accessible methods, including cache and name.
         probe = SimpleNamespace(start=time.perf_counter(), status=status,
+                                call=lambda stage, api, operation: operation(),
                                 record=lambda event, **kw: calls.append((event, kw)))
         pump = AtspiPump(probe, registry, SimpleNamespace(iteration=iterate))
         cb, = active

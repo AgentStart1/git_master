@@ -41,7 +41,7 @@ def published(logs, marker):
             return False
         assert not log_state(tree)["refresh_error"], "native read error before publication"
         return marker in find(tree, "logs-content")["text"]
-    return logs.wait(visible, "completed native log publication")
+    return logs.wait(visible, "completed native log publication", marker=marker, published=True)
 
 
 def stable(logs, read):

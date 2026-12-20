@@ -8,7 +8,7 @@ import sys
 import time
 import pytest
 from log_probe import LogProbe, revision
-from log_view import TITLE, log_root, stable_view
+from log_view import TITLE, InterruptedView, log_root, stable_view
 from contextlib import ExitStack
 from driver import find, text, make_repo, git, wait_for, assert_copied_text
 from test_task_status import screenshot
@@ -29,10 +29,10 @@ def open_logs(app):
     logs.listeners = app.log_listeners = app.listeners.enter_context(ExitStack())
     app.log_probe = LogProbe(logs)
 
-    def tree():
+    def tree(**options):
         started = time.perf_counter()
         logs.probe.pump()
-        value = stable_view(logs.probe)
+        value = stable_view(logs.probe, **options)
         # Capture the observation handed to the assertion, not a later failure-time read.
         if value and find(value, "logs-panel"):
             state = log_state(value)
@@ -47,6 +47,12 @@ def open_logs(app):
             if row:
                 record.update(index=row["state"]["index"], y=row["bounds"]["y"],
                               row_hash=hashlib.sha256(row["text"].encode()).hexdigest())
+            top = find(value, "logs-top-row")
+            if top:
+                rect = top["bounds"]
+                offset = find(value, "logs-viewport")["bounds"]["y"] - rect["y"]
+                record.update(top_index=top["state"]["index"], top_y=rect["y"], height=rect["height"],
+                              fraction=max(0, offset) / rect["height"], settling=options.get("settling", False))
             logs.probe.record("view", duration_ms=round((time.perf_counter() - started) * 1000, 2),
                               **record)
             with (logs.artifacts / "log-observations.jsonl").open("a", encoding="utf-8") as output:
@@ -55,21 +61,31 @@ def open_logs(app):
         return value
     # Preserve App.wait's single deadline. Direct tree() callers also need
     # a coherent observation when a virtual row disappears during scrolling.
-    logs.tree = lambda: wait_for(tree, description="painted log display")
-    logs.wait = lambda predicate, description="log display": wait_for(
-        lambda: value if predicate(value := tree()) else None, description=description)
+    def wait(predicate, description="log display", **options):
+        def observe():
+            value = tree(**options)
+            if value and predicate(value):
+                return value
+        return wait_for(observe, description=description, transient=InterruptedView)
+
+    logs.tree = lambda: wait_for(tree, description="painted log display", transient=InterruptedView)
+    logs.wait = wait
     return logs
 
 
 def closed(app):
     wait_for(lambda: log_root(app.proc.pid) is None, description="log window closed")
+    probe = app.log_probe
     app.log_listeners.close()
+    assert probe.closed
+    if sys.platform != "win32":
+        assert not probe.wake.active and not probe.wake.inbox and probe.calls.closed
     app.log_listeners = app.log_probe = None
 
 
 def ready(app, contains):
     return app.wait(lambda t: find(t, "logs-panel") and find(t, "logs-panel").get("state", {}).get("phase") == "ready"
-        and contains in text(find(t, "logs-content") or {}), "displayed application logs")
+        and contains in text(find(t, "logs-content") or {}), "displayed application logs", marker=contains)
 
 
 def log_path(app, tree):
@@ -184,7 +200,7 @@ def settled_paused_scroll(logs, *, position=anchor):
             return False
         return ticks - since >= 2
 
-    return logs.wait(settled, "native wheel batch settled before log update")
+    return logs.wait(settled, "native wheel batch settled before log update", settling=True)
 
 
 def end_visible(tree):

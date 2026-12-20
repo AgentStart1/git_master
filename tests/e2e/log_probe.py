@@ -7,7 +7,7 @@ import threading
 import uuid
 
 from accessibility import live_description, revision
-from log_view import bind_controls
+from log_view import bind_controls, children
 from log_events import subscribe
 
 
@@ -36,7 +36,7 @@ class LogProbe:
         self.parent = nodes["logs-status"].parent
         if self.parent is None:
             self.parent = self.status.parent() if sys.platform == "win32" else logs.expected_window
-        self.wake = subscribe(self)
+        self.wake = self.call("listener", "subscribe", lambda: subscribe(self))
         logs.probe = self
 
     def record(self, event, **fields):
@@ -118,9 +118,8 @@ class LogProbe:
     def expect(self, kind, *, error, number=None, pending=None, newer_than=0):
         deadline = time.perf_counter() + 4
         while time.perf_counter() < deadline:
-            if hasattr(self, "wake"):
-                self.pump()
-            result = self.sample(pending is not None)
+            self.pump()
+            result = self.call("completion", "status-bracket", lambda: self.sample(pending is not None))
             if result:
                 actual, seq, failed, buffered = result
                 if seq > newer_than:
@@ -149,8 +148,8 @@ class LogProbe:
         # Enumerate status siblings afresh, never the virtualized rows.
         if sys.platform == "win32":
             return {n.element_info.automation_id for n in self.parent.children()}
-        self.parent.clear_cache()
-        return {n.get_accessible_id() for n in self.parent if n is not None}
+        return {self.call("status", "sibling-id", n.get_accessible_id)
+                for n in children(self, self.parent)}
 
     def read(self, interrupt=None):
         for attempt in range(3):

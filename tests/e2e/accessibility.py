@@ -323,7 +323,7 @@ def finish_log_tree(root, by_id):
         root["children"].append({"id": "logs-panel", "state": {
             "refresh": state["refresh"], "completed": state["completed"],
             "display_rows": sum(max(1, (len(line) + 511) // 512) for line in panel["text"].split("\n")),
-            "painted_rows": len(rows),
+            "painted_rows": by_id.get("logs-viewport", {}).get("painted_rows", len(rows)),
             "pending": by_id.get("logs-viewport", {}).get("description") == "有待显示的更新",
             "refresh_error": error if "Cannot read" in error else None,
             "truncated": "logs-truncated" in by_id,

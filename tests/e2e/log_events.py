@@ -111,7 +111,8 @@ class AtspiPump:
             return
         self.active = False
         try:
-            self.registry.deregisterEventListener(self.callback, *self.kinds)
+            self.probe.call("listener", "deregister", lambda: self.registry.deregisterEventListener(
+                self.callback, *self.kinds))
         finally:
             self.inbox.clear()
         self.probe.record("unsubscribed")

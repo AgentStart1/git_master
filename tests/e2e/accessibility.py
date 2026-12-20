@@ -110,19 +110,19 @@ def control(app, key):
     return wait_for(lookup, description=key)
 
 
-def snapshot(pid, title):
+def snapshot(pid, title, expected_window=None):
     """Read one window without activating it or reusing a previous frame."""
     if sys.platform == "win32":
         from comtypes import COMError
         try:
-            return _snapshot(pid, title)
+            return _snapshot(pid, title, expected_window)
         except COMError as error:
             # A virtualized row can disappear after enumeration but before
             # reading its properties. Discard the whole frame, never merge it.
             if error.hresult != -2147220991:  # UIA_E_ELEMENTNOTAVAILABLE
                 raise
             raise OSError("UIA element removed during snapshot") from error
-    return _snapshot(pid, title)
+    return _snapshot(pid, title, expected_window)
 
 
 def _description(native):
@@ -139,16 +139,17 @@ def _log_stamp(pid, title):
     return status.window, _description(status.native)
 
 
-def _snapshot(pid, title):
+def _snapshot(pid, title, expected_window=None):
     if title == "Git Master":
         return _read_tree(pid, title)
 
     # The provider enumerates children before reading their live properties.
     # Bracket the entire enumeration, including the optional truncation notice.
-    window = None
+    window = expected_window
     for attempt in range(3):
         before = _log_stamp(pid, title)
         if before is None:
+            assert expected_window is None, "bound log window unavailable"
             return None
         if window is None:
             window = before[0]
@@ -156,6 +157,7 @@ def _snapshot(pid, title):
         tree = _read_tree(pid, title, window)
         after = _log_stamp(pid, title)
         if after is None:
+            assert expected_window is None, "bound log window disappeared"
             return None
         assert after[0] == window, "log window changed during collection"
         if tree is None:

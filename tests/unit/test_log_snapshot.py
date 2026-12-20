@@ -38,3 +38,36 @@ def test_inflight_status_cannot_be_combined_with_completed_stamp(monkeypatch):
 def test_continuous_changes_fail_within_three_attempts(monkeypatch):
     with pytest.raises(AssertionError, match="three consecutive"):
         collect(monkeypatch, [(1, "a"), (1, "b")] * 3, [{"state": {"refresh": "a"}}] * 3)
+
+
+@pytest.mark.parametrize("sample,reason", [
+    (("自动读取", 7, True, None), "expected 手动刷新"),
+    (("手动刷新", 7, False, None), "unexpected native read error"),
+    (("自动读取", 8, True, None), "missed refresh"),
+    (("手动刷新", 7, False, False), "unexpected native buffer"),
+])
+def test_first_native_result_cannot_be_replaced(sample, reason):
+    from log_probe import LogProbe
+
+    probe = LogProbe.__new__(LogProbe)
+    probe.record = lambda *args, **fields: None
+    queued = sample[3] is not None
+    samples = iter([sample, ("手动刷新", 7, not queued, True)])
+    probe.sample = lambda viewport: next(samples)
+    with pytest.raises(AssertionError, match=reason):
+        probe.expect("手动刷新", number=7, newer_than=6, error=not queued,
+                     pending=True if queued else None)
+    assert next(samples)[1] == 7
+
+
+def test_status_change_during_native_name_read_is_not_evidence(monkeypatch):
+    from types import SimpleNamespace
+    import log_probe
+
+    probe = log_probe.LogProbe.__new__(log_probe.LogProbe)
+    native = SimpleNamespace(CurrentName="Cannot read")
+    probe.status = SimpleNamespace(element_info=SimpleNamespace(element=native),
+                                   name="Cannot read", clear_cache=lambda: None)
+    stamps = iter(["手动刷新 00:00:01.000 · 第 7 次", "自动读取 00:00:02.000 · 第 8 次"])
+    monkeypatch.setattr(log_probe, "live_description", lambda _: next(stamps))
+    assert probe.sample() is None

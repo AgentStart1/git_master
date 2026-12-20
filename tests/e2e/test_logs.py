@@ -5,7 +5,9 @@ import hashlib
 import json
 import uuid
 import sys
+import time
 import pytest
+from log_probe import LogProbe, revision
 from accessibility import snapshot
 from driver import find, text, make_repo, git, wait_for, assert_copied_text
 from test_task_status import screenshot
@@ -17,8 +19,11 @@ def open_logs(app):
     logs = copy.copy(app)
     logs.window = None
     logs.window_title = "Git Master · 操作日志"
+    logs.expected_window = logs.probe = None
+
     def tree():
-        value = snapshot(app.proc.pid, "Git Master · 操作日志")
+        started = time.perf_counter()
+        value = snapshot(app.proc.pid, logs.window_title, logs.expected_window)
         # Capture the observation handed to the assertion, not a later failure-time read.
         if value and find(value, "logs-panel"):
             state = log_state(value)
@@ -29,6 +34,9 @@ def open_logs(app):
                           error=bool(state["refresh_error"]),
                           retries=value["state"]["retries"], size=len(body),
                           sha256=hashlib.sha256(body).hexdigest())
+            if logs.probe:
+                logs.probe.record("tree", duration_ms=round((time.perf_counter() - started) * 1000, 2),
+                                  **record)
             with (logs.artifacts / "log-observations.jsonl").open("a", encoding="utf-8") as output:
                 print(json.dumps(record, ensure_ascii=False), file=output)
         logs.last_tree = value
@@ -313,8 +321,8 @@ def test_auto_refresh_failure_retains_content_and_recovers(app_factory, isolated
 
 
 @pytest.mark.p1
-@pytest.mark.parametrize("manual", [False, True], ids=["automatic", "manual"])
-def test_paused_read_errors_preserve_content_and_viewport(app_factory, isolated_git, monkeypatch, manual):
+@pytest.mark.parametrize("mode", ["automatic", "manual", "late-status", "late-tree"])
+def test_paused_read_errors_preserve_content_and_viewport(app_factory, isolated_git, mode):
     app, _ = setup(app_factory, isolated_git)
     logs = open_logs(app)
     tree = ready(logs, "Application started")
@@ -332,11 +340,24 @@ def test_paused_read_errors_preserve_content_and_viewport(app_factory, isolated_
         path.mkdir()
         tree = logs.wait(lambda t: log_state(t)["refresh_error"] and
                          log_state(t)["refresh"].startswith("自动读取 "), "automatic read failed")
-        if manual:
-            logs.click("logs-refresh")
-            tree = logs.wait(lambda t: log_state(t)["refresh_error"] and
-                             log_state(t)["refresh"].startswith("手动刷新 "), "manual read failed")
-        screenshot(logs, f"paused-{manual}-read-error.png")
+        if mode != "automatic":
+            probe = LogProbe(logs)
+            baseline = probe.fresh_auto(error=True)
+            probe.click()
+            if mode == "late-status":
+                # Deliberately miss the manual result, without another click.
+                time.sleep(1.2)
+                missed = f"missed refresh: expected {baseline + 1}, observed 自动读取 {baseline + 2}$"
+                with pytest.raises(AssertionError, match=missed):
+                    probe.expect("手动刷新", number=baseline + 1, newer_than=baseline, error=True)
+            else:
+                probe.expect("手动刷新", number=baseline + 1, newer_than=baseline, error=True)
+                if mode == "late-tree":
+                    probe.expect("自动读取", number=baseline + 2, newer_than=baseline + 1, error=True)
+            tree = completed_view(logs, baseline + (1 if mode == "manual" else 2))
+            assert log_state(tree)["refresh_error"]
+            assert log_path(app, tree) == path
+        screenshot(logs, f"paused-{mode}-read-error.png")
         assert find(tree, "logs-content")["text"] == original, "read errors must retain the paused snapshot"
         assert_same_anchor(tree, original_anchor)
         assert not log_state(tree)["following"]
@@ -348,12 +369,21 @@ def test_paused_read_errors_preserve_content_and_viewport(app_factory, isolated_
             backup.rename(path)
     resumed = "RECOVER_PAUSED_" + uuid.uuid4().hex
     append_lines(path, resumed + "\n")
-    tree = logs.wait(lambda t: log_state(t)["refresh_error"] is None and log_state(t)["pending"], "failed paused read recovers into buffer")
+    tree = logs.wait(lambda t: log_state(t)["completed"] and log_state(t)["refresh_error"] is None
+                     and log_state(t)["pending"], "failed paused read recovers into buffer")
+    assert not log_state(tree)["following"]
+    assert log_path(app, tree) == path
     assert find(tree, "logs-content")["text"] == original
     assert_same_anchor(tree, original_anchor)
     logs.click("logs-follow")
     ready(logs, resumed)
     logs.wait(end_visible, "recovered pending logs followed")
+
+
+def completed_view(logs, minimum):
+    tree = logs.wait(lambda t: log_state(t)["completed"], "stable completed log view")
+    assert revision(log_state(tree)["refresh"])[1] >= minimum, "stale full log view"
+    return tree
 
 
 def redirected_logs(app_factory, isolated_git):
@@ -429,14 +459,17 @@ def test_closing_during_blocked_open_keeps_reopened_window_stable(app_factory, i
 
 @pytest.mark.p1
 def test_queued_manual_refresh_is_serial_and_inflight_result_obeys_pause(app_factory, isolated_git):
-    import time
     from contextlib import ExitStack
     from file_lease import hold_open
     app, logs, path, replacement, switch = redirected_logs(app_factory, isolated_git)
+    probe = LogProbe(logs)
+    baseline = probe.fresh_auto(error=False)
     first = "CAPTURED_" + uuid.uuid4().hex
     second = "QUEUED_" + uuid.uuid4().hex
     path.write_text("".join(f"inflight entry {i}\n" for i in range(200)) + first + "\n", encoding="utf-8")
     replacement.write_text("".join(f"queued entry {i}\n" for i in range(200)) + second + "\n", encoding="utf-8")
+    expected_first = path.read_text(encoding="utf8").rstrip("\n")
+    expected_second = replacement.read_text(encoding="utf8").rstrip("\n")
     with ExitStack() as stack:
         with hold_open(path) as entered:
             entered()
@@ -445,7 +478,7 @@ def test_queued_manual_refresh_is_serial_and_inflight_result_obeys_pause(app_fac
             switch()
             next_open = stack.enter_context(hold_open(replacement))
             for _ in range(3):
-                logs.click("logs-refresh")
+                probe.click()
             logs.wait(lambda t: log_state(t)["refresh"] == "手动刷新已排队", "manual refresh queued")
             assert not next_open.requested(2.2), "overlapping read while first file is held"
         next_open()
@@ -462,16 +495,22 @@ def test_queued_manual_refresh_is_serial_and_inflight_result_obeys_pause(app_fac
             tree = scroll_up_and_pause(logs, 20)
             original_anchor = anchor(tree)
             # The one-second poll continues while both reads are held. Release
-            # just after a tick so a full native snapshot fits before the next.
+            # after a tick for margin. Only native attributes prove completion.
             phase = (time.monotonic() - automatic_open) % 1.0
             assert not overlap.requested((0.25 - phase) % 1.0), "third read overlapped queued manual refresh"
             assert log_state(tree)["refresh"] == "正在手动刷新"
             switch()
-    tree = logs.wait(lambda t: log_state(t)["refresh"].startswith("手动刷新 ") and log_state(t)["pending"],
-                     "queued manual refresh buffered using current follow state")
+        probe.record("release")
+    # The blocked automatic read consumed B+1 before the single queued read.
+    probe.expect("手动刷新", number=baseline + 2, newer_than=baseline, error=False, pending=True)
+    tree = completed_view(logs, baseline + 2)
+    assert log_state(tree)["pending"] and not log_state(tree)["following"]
+    assert not log_state(tree)["refresh_error"]
+    assert find(tree, "logs-content")["text"] == expected_first
     assert find(tree, "logs-content")["text"].endswith(first)
     assert second not in find(tree, "logs-content")["text"]
     assert_same_anchor(tree, original_anchor)
     logs.click("logs-follow")
-    ready(logs, second)
+    tree = ready(logs, second)
+    assert find(tree, "logs-content")["text"] == expected_second
     logs.wait(end_visible, "queued result followed after explicit resume")

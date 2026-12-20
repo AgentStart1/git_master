@@ -119,19 +119,19 @@ def control(app, key):
     return wait_for(lookup, description=key)
 
 
-def snapshot(pid, title, expected_window=None):
+def snapshot(pid, title, expected_window=None, probe=None):
     """Read one window without activating it or reusing a previous frame."""
     if sys.platform == "win32":
         from comtypes import COMError
         try:
-            return _snapshot(pid, title, expected_window)
+            return _snapshot(pid, title, expected_window, probe)
         except COMError as error:
             # A virtualized row can disappear after enumeration but before
             # reading its properties. Discard the whole frame, never merge it.
             if error.hresult != -2147220991:  # UIA_E_ELEMENTNOTAVAILABLE
                 raise
             raise OSError("UIA element removed during snapshot") from error
-    return _snapshot(pid, title, expected_window)
+    return _snapshot(pid, title, expected_window, probe)
 
 
 def revision(stamp):
@@ -154,7 +154,7 @@ def _log_stamp(pid, title):
     return status.window, _description(status.native)
 
 
-def _snapshot(pid, title, expected_window=None):
+def _snapshot(pid, title, expected_window=None, probe=None):
     if title == "Git Master":
         return _read_tree(pid, title)
 
@@ -162,7 +162,7 @@ def _snapshot(pid, title, expected_window=None):
     # Bracket the entire enumeration, including the optional truncation notice.
     window = expected_window
     for attempt in range(3):
-        before = _log_stamp(pid, title)
+        before = probe.stamp() if probe else _log_stamp(pid, title)
         if before is None:
             assert expected_window is None, "bound log window unavailable"
             return None
@@ -170,7 +170,7 @@ def _snapshot(pid, title, expected_window=None):
             window = before[0]
         assert before[0] == window, "log window changed between attempts"
         tree = _read_tree(pid, title, window)
-        after = _log_stamp(pid, title)
+        after = probe.stamp() if probe else _log_stamp(pid, title)
         if after is None:
             assert expected_window is None, "bound log window disappeared"
             return None

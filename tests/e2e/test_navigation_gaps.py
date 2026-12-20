@@ -1,11 +1,10 @@
 """Core read, refresh and graph interactions missing from the first E2E suite."""
 import pytest
-from driver import commit_all, find, git, make_repo, status, text, walk
-from test_sync import remote_fixture
+from driver import find, git, make_repo, text
 
 
 @pytest.mark.p1
-def test_empty_workspace_and_clean_repo_refresh_external_changes(app_factory, isolated_git):
+def test_empty_workspace_rejects_native_batch_clicks(app_factory, isolated_git):
     empty = isolated_git / "empty"
     empty.mkdir()
     app = app_factory(empty)
@@ -20,95 +19,6 @@ def test_empty_workspace_and_clean_repo_refresh_external_changes(app_factory, is
     pyautogui.press("esc")
     assert app.idle(app.tree())
     app.close()
-    root = isolated_git / "workspace"
-    repo = make_repo(root / "project")
-    app = app_factory(root)
-    app.select(0, repo)
-    app.tab("change")
-    assert "工作区干净" in text(app.tree())
-    (repo / "external.txt").write_text("external edit\n", encoding="utf-8")
-    app.click("worktree-refresh")
-    app.wait(lambda t: app.idle(t) and "external.txt" in text(t), "external change refreshed")
-    assert "有更改" in text(find(app.tree(), "repo-0"))
-    app.tab("info")
-    assert "新增 1" in text(find(app.tree(), "info-content"))
-    app.tab("stash")
-    assert "没有暂存记录" in text(app.tree())
-    app.click("stash-save")
-    app.wait(lambda t: app.idle(t) and "Git operation complete" in text(t), "untracked-only stash saved")
-    oid = git(repo, "rev-parse", "refs/stash").strip()
-    app.click(f"stash-select-{oid}")
-    app.click("stash-section-Untracked files")
-    app.wait(lambda t: app.idle(t) and "external edit" in text(find(t, "worktree-diff") or {}), "stash title preview")
-    assert "Staged changes" not in text(find(app.tree(), "worktree-diff"))
-    assert "Working tree changes" not in text(find(app.tree(), "worktree-diff"))
-    assert "Untracked files" in text(find(app.tree(), "worktree-diff"))
-
-
-@pytest.mark.p1
-@pytest.mark.parametrize("kind", ["renamed", "binary", "unicode"])
-def test_special_file_preview_stage_unstage(app_factory, isolated_git, kind):
-    root = isolated_git / "workspace"
-    repo = make_repo(root / "project")
-    if kind == "renamed":
-        git(repo, "mv", "tracked.txt", "renamed.txt")
-        relative = "renamed.txt"
-    elif kind == "binary":
-        relative = "binary.dat"
-        (repo / relative).write_bytes(b"\x00\x01binary\xff\x00")
-    else:
-        relative = "中文 file.txt"
-        (repo / relative).write_text("中文\told → new\n", encoding="utf-8")
-    before = (repo / relative).read_bytes()
-    app = app_factory(root)
-    app.select(0, repo)
-    app.tab("change")
-    app.change(repo, relative, "diff")
-    app.wait(lambda t: app.idle(t) and text(find(t, "worktree-diff") or {}), "special preview")
-    preview = text(find(app.tree(), "worktree-diff"))
-    if kind == "binary":
-        assert "二进制文件" in preview or "binary" in preview.lower()
-    elif kind == "unicode":
-        assert "中文" in preview and "→" in preview
-    else:
-        assert "Staged" in preview
-    if kind != "renamed":
-        app.change(repo, relative, "stage")
-        app.wait(lambda t: app.idle(t) and any(n.get("id", "").startswith("change-unstage-") for n in walk(t)), "staged file")
-    app.change(repo, relative, "unstage")
-    app.wait(lambda t: app.idle(t) and "Git operation complete" in text(t), "unstage completed")
-    assert (repo / relative).read_bytes() == before
-    assert relative not in git(repo, "diff", "--cached", "--name-only", "-z").split("\0")
-    if kind == "renamed":
-        assert git(repo, "diff", "--cached", "--name-only") == "", "unstage rename must restore both index paths"
-
-
-@pytest.mark.p1
-def test_branch_filter_changes_list_and_graph_without_checkout(app_factory, isolated_git):
-    root = isolated_git / "workspace"
-    repo = make_repo(root / "project")
-    git(repo, "checkout", "-b", "feature")
-    commit_all(repo, "Feature-only history")
-    git(repo, "checkout", "main")
-    commit_all(repo, "Main-only history")
-    original = git(repo, "rev-parse", "HEAD").strip()
-    app = app_factory(root)
-    app.select(0, repo)
-    app.tab("log")
-    # Make selection deterministic: the current branch is visible by default.
-    app.click("log-branch-feature")
-    app.wait(lambda t: "Git Log updated" in text(t) and "Feature-only history" in text(find(t, "log-list") or {}), "added feature history")
-    app.click("log-branch-main")
-    app.wait(lambda t: "Main-only history" not in text(find(t, "log-list") or {}), "hidden main history")
-    app.click("log-branch-feature")
-    app.wait(lambda t: "At least one branch must remain visible" in text(t), "last branch safeguard")
-    assert "Feature-only history" in text(find(app.tree(), "log-list"))
-    app.click("log-view-canvas")
-    canvas = find(app.wait(lambda t: find(t, "commit-canvas"), "filtered canvas"), "commit-canvas")
-    assert "Feature-only history" in text(canvas)
-    assert "Main-only history" not in text(canvas)
-    assert git(repo, "rev-parse", "HEAD").strip() == original
-    assert git(repo, "branch", "--show-current").strip() == "main"
 
 
 @pytest.mark.p1
@@ -162,43 +72,3 @@ def test_context_menu_right_click_preserves_selection_and_outside_click_recovers
         "dismissed context menu and completed clicked repository reload")
     assert app.tree()["state"]["path"] == str(first)
     app.select(1, second)
-
-
-@pytest.mark.p1
-def test_fetch_failure_reports_error_then_recovers(app_factory, isolated_git):
-    root, repo, remote, _ = remote_fixture(isolated_git)
-    original = git(repo, "rev-parse", "HEAD").strip()
-    git(repo, "remote", "set-url", "origin", str(isolated_git / "missing.git"))
-    app = app_factory(root)
-    app.select(0, repo)
-    app.tab("log")
-    app.click("log-remote-origin-fetch")
-    app.wait(lambda t: app.idle(t) and "failed" in status(t).lower(), "fetch failure")
-    assert git(repo, "rev-parse", "HEAD").strip() == original
-    git(repo, "remote", "set-url", "origin", str(remote))
-    app.click("log-remote-origin-fetch")
-    app.wait(lambda t: app.idle(t) and "Fetch complete" in text(t), "fetch retry")
-
-
-@pytest.mark.p1
-@pytest.mark.parametrize("mode", ["master", "remote-default"])
-def test_batch_main_resolves_non_main_default_branches(app_factory, isolated_git, mode):
-    root, repo, remote, seed = remote_fixture(isolated_git)
-    target = "master" if mode == "master" else "trunk"
-    git(seed, "branch", "-m", target)
-    git(seed, "push", "origin", target)
-    git(remote, "symbolic-ref", "HEAD", f"refs/heads/{target}")
-    git(repo, "fetch", "origin")
-    git(repo, "checkout", "-b", "feature")
-    git(repo, "branch", "-D", "main")
-    if mode == "master":
-        git(repo, "branch", "master", "origin/master")
-        git(repo, "symbolic-ref", "--delete", "refs/remotes/origin/HEAD")
-    else:
-        git(repo, "remote", "set-head", "origin", "--auto")
-    app = app_factory(root)
-    app.click("switch-all-main-btn", await_operation=False)
-    app.prompt(True)
-    app.wait(lambda t: app.idle(t) and "1 succeeded, 0 failed" in text(t), "resolved default branch")
-    assert git(repo, "branch", "--show-current").strip() == target
-    assert git(repo, "status", "--porcelain") == ""

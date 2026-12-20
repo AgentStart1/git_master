@@ -1,7 +1,7 @@
 """All task details expand above the same anchored status footer."""
 import pytest
 from driver import find
-from test_sync import remote_fixture
+from git_fixtures import remote_fixture
 from test_task_status import screenshot
 
 

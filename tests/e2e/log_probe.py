@@ -26,7 +26,7 @@ class LogProbe:
         for item in controls(logs.proc.pid, logs.window_title):
             key = (item.native.element_info.automation_id if sys.platform == "win32"
                    else item.native.get_accessible_id())
-            if key in ("logs-refresh", "logs-status", "logs-viewport", "logs-content", "logs-select"):
+            if key in ("logs-refresh", "logs-follow", "logs-status", "logs-viewport", "logs-content", "logs-select"):
                 assert key not in nodes, "ambiguous log window"
                 nodes[key] = item
         self.status = nodes["logs-status"].native
@@ -34,6 +34,7 @@ class LogProbe:
         logs.expected_window = nodes["logs-status"].window
         assert all(n.window == logs.expected_window for n in nodes.values())
         self.refresh = nodes["logs-refresh"]
+        self.follow = nodes["logs-follow"]
         self.content = nodes["logs-content"].native
         self.select = nodes["logs-select"].native
         self.parent = nodes["logs-status"].parent
@@ -48,10 +49,12 @@ class LogProbe:
         with (self.logs.artifacts / "native-refresh.jsonl").open("a", encoding="utf8") as out:
             print(json.dumps(row, ensure_ascii=False), file=out)
 
-    def click(self):
+    def click(self, key="logs-refresh"):
         import pyautogui
-        point = self.logs.screen_point("logs-refresh", self.refresh.live_bounds())
-        self.record("click")
+        button = {"logs-refresh": self.refresh, "logs-follow": self.follow}[key]
+        assert button.enabled and button.can_activate
+        point = self.logs.screen_point(key, button.live_bounds())
+        self.record("click", control=key)
         pyautogui.click(*point, _pause=False)
 
     def sample(self, viewport=False):
@@ -94,6 +97,8 @@ class LogProbe:
         current = self.sample()
         return self.expect("自动读取", error=error, newer_than=current[1] if current else 0)
 
+    def stamp(self):
+        return self.logs.expected_window, live_description(self.status)
 
     def children(self):
         # Enumerate status siblings afresh, never the virtualized rows.

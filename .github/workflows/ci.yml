@@ -91,7 +91,10 @@ jobs:
           "$RUNNER_TEMP/e2e/bin/python" -m pip install -r tests/requirements.txt
           "$RUNNER_TEMP/e2e/bin/python" -c 'import gi, pyatspi; from gi.repository import Atspi, GLib'
 
-      - name: Test desktop driver acknowledgement safeguards
+      - name: Test Git operations and GPUI components without a display
+        run: cargo test --locked
+
+      - name: Test native driver sampling and acknowledgement safeguards
         run: python -m pytest tests/unit -q
 
       - name: Build desktop application
@@ -99,10 +102,7 @@ jobs:
           cargo build --locked
           rustc --edition=2024 tests/fixtures/difft_failure.rs -o target/debug/difft_failure
 
-      - name: Run Rust regression tests
-        run: cargo test --locked
-
-      - name: Run E2E tests
+      - name: Run native desktop tests with both prebuilt executables
         # Main validates the build and regressions to seed dependencies; desktop
         # tests remain mandatory on every PR without adding a second full run.
         if: github.event_name == 'pull_request'

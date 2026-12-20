@@ -3,7 +3,7 @@ from pathlib import Path
 import shutil
 import pytest
 from driver import commit_all, find, git, make_repo, status, text, wait_for
-from test_sync import remote_fixture
+from git_fixtures import remote_fixture
 
 
 @pytest.fixture
@@ -72,69 +72,6 @@ def test_other_repository_can_load_changes_while_push_is_pending(app_factory, is
     assert expected in text(find(app.tree(), "worktree-content"))
     assert "outgoing.txt" not in text(find(app.tree(), "worktree-content"))
     assert git(remote, "rev-parse", "main").strip() == outgoing
-
-
-@pytest.mark.p1
-def test_old_branch_deletion_does_not_rewrite_new_repository_filter(app_factory, isolated_git, gate):
-    root = isolated_git / "workspace"
-    first, other = make_repo(root / "alpha"), make_repo(root / "beta")
-    git(first, "branch", "feature")
-    git(other, "checkout", "-b", "feature")
-    commit_all(other, "Other feature history")
-    git(other, "checkout", "main")
-    commit_all(other, "Other main history")
-    git(other, "checkout", "feature")
-    gate.install(first, "reference-transaction")
-    app = app_factory(root)
-    app.select(0, first)
-    app.tab("log")
-    app.click("log-delete-feature")
-    app.prompt(True, await_operation=False)
-    gate.entered()
-    revision = app.tree()["state"]["status_revision"]
-    select_while_busy(app, 1, other)
-    app.click("tab-log")
-    app.wait(lambda t: find(t, "log-list"), "other history")
-    gate.release()
-    app.wait_completion(revision)
-    assert git(first, "show-ref", "--verify", "refs/heads/feature", check=False).returncode != 0
-    assert git(other, "branch", "--show-current").strip() == "feature"
-    previous = app.tree()["state"]["status_revision"]
-    app.click("log-branch-main")
-    app.wait(lambda t: t["state"]["status_revision"] > previous and status(t) == "Git Log updated", "hide main in other repository")
-    contents = text(find(app.tree(), "log-list"))
-    assert "Other feature history" in contents
-    assert "Other main history" not in contents
-
-
-@pytest.mark.p1
-def test_returning_to_original_repo_does_not_restore_old_filter_snapshot(app_factory, isolated_git, gate):
-    root, repo, _, _ = remote_fixture(isolated_git)
-    other = make_repo(root / "second")
-    git(repo, "checkout", "-b", "feature")
-    commit_all(repo, "Feature-only prior view")
-    git(repo, "checkout", "main")
-    commit_all(repo, "Main-only current view")
-    gate.install(repo, "pre-push")
-    app = app_factory(root)
-    app.select(0, repo)
-    app.tab("log")
-    app.click("log-branch-feature")
-    app.wait(lambda t: status(t) == "Git Log updated" and "Feature-only prior view" in text(find(t, "log-list") or {}))
-    app.click("log-branch-main")
-    app.wait(lambda t: status(t) == "Git Log updated" and "Main-only current view" not in text(find(t, "log-list") or {}))
-    app.click("log-remote-origin-push", await_operation=False)
-    gate.entered()
-    revision = app.tree()["state"]["status_revision"]
-    select_while_busy(app, 1, other)
-    select_while_busy(app, 0, repo)
-    app.click("tab-log")
-    app.wait(lambda t: "Main-only current view" in text(find(t, "log-list") or {}), "new main history after returning")
-    gate.release()
-    app.wait_completion(revision)
-    contents = text(find(app.tree(), "log-list"))
-    assert "Main-only current view" in contents
-    assert "Feature-only prior view" not in contents
 
 
 @pytest.mark.p1

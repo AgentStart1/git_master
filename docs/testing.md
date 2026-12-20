@@ -187,24 +187,17 @@ Stash Pop 先应用，再显式检查未合并索引，最后才删除同一 sta
 画布连接直接附着于圆角卡片边界：父连接从卡片底部到父卡片顶部，灰色虚线 gitlink 从右到左。独立于工具包的直角路由器避开其他卡片和引用标签，保留全部 Git 父边，包括合并。HEAD 是附近紧凑引用标签，没有自己的图边。未加载父提交的延续使用蓝色虚线。路由回归覆盖合并父提交、拖动后反转的位置和引用标签障碍；桌面验证还检查绘制端点，并确认没有外部圆点、端口或时间线。
 
 画布占位布局为每个不同的未加载 OID 预留空行，包括父提交边界和模块引用。缺失引用绝不替换或遮盖源行已有提交。占位变成真实提交时，追加稳定器保留这些不同卡片位置。
-## 桌面断言与证据
 
-下表列出回归入口。平台实际结果应按同一提交分别记录。Windows 使用 UIA，Linux 使用 AT-SPI。Windows 原生选目录和标题栏拖动仍归 Windows 验收。
+## 进程内与系统断言
 
-| 原断言 | 系统接口或外部证据 | 回归入口 |
-| --- | --- | --- |
-| U1.1 仓库及子模块选择、搜索、主题 | UIA 和 AT-SPI 的选择态、详情路径、真实剪贴板输入、重启后偏好 | test_appearance、test_repository、test_workspace_dialog |
-| U1.4 菜单保持到释放，Esc 回焦 | 按下时局部画面变化、控件仍在、释放后的业务结果与焦点环 | test_workspace_menu、test_structure_regressions、test_focus_visibility |
-| U1.2 暂存、撤销、冲突、stash、分支和 reset | 操作前后文件字节、索引、OID 和目标引用，按真实分区分别读取差异行 | test_worktree、test_confirmations、test_sync、test_safety_gaps |
-| U1.5 删除和重置确认、取消及受阻恢复 | 确认前后真实引用、默认取消、键盘确认、目标身份、未合并索引和文件保护 | test_confirmations、test_failure_recovery、test_safety_gaps |
-| 连续同错后成功 | 每轮新通知加空闲、关闭错误弹窗、核对文件及 stash 身份 | test_failure_recovery、test_worktree |
-| 切仓、返回原仓库及同路径子模块 | 真实 Git hook 进入标记、忙态、释放后的历史、筛选、远端引用和模块文件 | test_async_races |
-| U1.3 提交画布与历史 | 系统激活、详情完整 OID、关闭回焦、父提交和泳道、实际连线像素、拖动与 Git 拓扑 | test_accessibility、test_canvas_references、test_history_loading、test_navigation_gaps |
-| U1.6 日志双窗与滚动 | 进程和标题、UIA 展开与调用、AT-SPI 动作、独立日志文件、可见行和视口边界 | test_accessibility、test_logs、test_log_geometry |
-| 扫描取消及切仓后迟到的分支、工作树、stash 读取 | 阻塞临时 Git 配置、引用、文件或对象的真实打开，核对旧结果释放后的当前路径和内容 | test_workspace_dialog、test_structure_regressions |
-| 重复工作树操作的进度与终态 | 操作日志文件租约、任务详情折叠、通知变更、索引及 stash 身份 | test_task_status |
-| 关闭重开、排队刷新、暂停期间的在途读取 | 独立目录链接、文件打开冲突、手动及自动读取时间、缓冲提示、可见行和位置 | test_logs、test_log_geometry |
-| 日志轮转与跨年 | 重命名、原地截断、双日期文件、首轮刷新、旧文件字节及下一次真实 Stage 写入 | test_log_rotation |
+[逐例对应表](desktop-coverage.md)列出迁移前的函数、参数、关键断言、Rust 或驱动单测入口和保留系统验证的理由。先在构建环境运行下列命令。Rust 使用隔离临时仓库和真实 Git，组件测试由 GPUI 的测试执行器驱动，无需桌面会话。
+
+```sh
+cargo test --locked
+python -m pytest tests/unit -q
+```
+
+组件测试用 `TestAppContext::add_window_view` 创建实际视图，通过 `debug_bounds` 取控件位置，`simulate_click` 点击。键盘点击需在 `simulate_keystrokes` 后显式发送 `KeyUpEvent`。测试分别核对按下与释放、模态首焦、Git 引用及语义树。系统适配器焦点、键盘路由、禁用属性、窗口生命周期、剪贴板、实际渲染和外部进程互操作仍需原生桌面。
 
 文件冲突用例在 Windows 使用 oplock，在 Linux 使用本地文件系统的写租约。Rust 的 daily_path_switches_at_local_midnight_across_year_and_leap_day 回归使用固定偏移日期验证跨年和闰日文件名切换。Linux 跨年用例仅为被测程序及其子进程设置 libfaketime，从 UTC 2030 年末自然推进，保留单调时钟。测试进程、宿主时钟和其他任务不变。Linux 全套运行要求真实桌面会话或 Xvfb、可用的 AT-SPI 总线及支持租约的临时目录。
 
@@ -216,10 +209,10 @@ Stash Pop 先应用，再显式检查未合并索引，最后才删除同一 sta
 
 空仓批操作、无内容复制、无修改保存 stash 和分离 HEAD 下的写操作要求 UIA IsEnabled 或 AT-SPI ENABLED 为假，同时没有 Invoke 或激活动作。Linux 使用锁定适配器及 AccessKit #788 的回移，见 `vendor/accesskit_atspi_common/PATCH.md`。
 
-轮转前等待一次已完成的自动读取。写入后只接受紧接着的刷新序号，遇到错误或漏读立即失败。反例先用同名目录触发真实读错，再恢复文件，故意延迟观察以确认后续成功无法替代首轮。旧窗测试阻塞的是打开文件，释放后核对新窗锚点及两轮刷新。Rust 生命周期测试另验关闭时取消读取和轮询、保留视图也没有完成回调。两者均不证明旧结果已投递到新窗。
+大日志准备阶段的首轮与三个同轮样本在 GPUI 测试窗口验证，系统端另查稳定的全文、截断标志和可见行。实际轮转前等待一次已完成的自动读取。替换后只接受紧接着的刷新序号，遇到错误或漏读立即失败。反例先用同名目录触发真实读错，再恢复文件，故意延迟观察以确认后续成功无法替代首轮。旧窗测试阻塞的是打开文件，释放后核对新窗锚点及两轮刷新。Rust 生命周期测试另验关闭时取消读取和轮询、保留视图也没有完成回调。两者均不证明旧结果已投递到新窗。
 
 ### 日志取证分层
 
 - Rust 的 `real_reads_coalesce_and_preserve_the_first_rotation_result` 用临时文件和 GPUI 执行器运行实际刷新任务。在自动读取完成、排队的手动读取尚未完成时检查轮次和缓冲，再验证三次手动请求合并、目录读错、恢复及继续跟随。
 - `logs_accesskit_tree` 通过 GPUI 的 `simulate_accessibility_activation` 激活测试窗口，用 `debug_a11y_tree_json` 读取加载中和首次手动读取后的帧。按父子关系检查窗口、面板、列表和行，核对角色、名称、选中态、跟随状态及刷新和复制的动作。GPUI 0.3 的树转储列出支持的动作，但不输出禁用标志，也不公开动作派发入口。系统禁用态和实际动作由原生桌面用例另验。
-- 原生探针在文件变动或实鼠点击前订阅 UIA 属性变化或 AT-SPI 名称与描述变化。通知唤醒定点采样，重复错误可能没有新的名称事件，因此也定时读回绑定窗口的属性。只接受指定轮次和类型的完成结果。在轮次前后核对正文、路径、错误、缓冲和截断标记，跨轮丢弃重读，最多三次。轮转要求紧邻基线的首轮，后续稳定整树另验全文、布局和锚点。用例目录的 `native-refresh.jsonl` 保留匿名窗口标识、相对时间、轮次及正文长度和摘要，不保存正文或路径。
+- 原生探针在文件变动或实鼠点击前订阅 UIA 属性变化或 AT-SPI 名称与描述变化。通知唤醒定点采样，重复错误可能没有新的名称事件，因此也定时读回绑定窗口的属性。只接受指定轮次和类型的完成结果。在轮次前后核对正文、路径、错误、缓冲和截断标记，跨轮丢弃重读，最多三次。整树读取在枚举前后读取同一窗口的状态，继续跟随通过已绑定的原生按钮实时取坐标。用例目录的 `native-refresh.jsonl` 保留匿名窗口标识、相对时间、轮次及正文长度和摘要，不保存正文或路径。

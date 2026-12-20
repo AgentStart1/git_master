@@ -2,7 +2,7 @@
 from pathlib import Path
 import pytest
 from driver import commit_all, find, git, make_repo, text, wait_for
-from test_sync import remote_fixture
+from git_fixtures import remote_fixture
 from test_async_races import gate, select_while_busy
 
 
@@ -76,35 +76,6 @@ def test_new_preview_target_hides_old_content_while_read_is_held(app_factory, is
         pyautogui = __import__("pyautogui")
         pyautogui.screenshot().save(app.artifacts / "pending-target.png")
     app.wait(lambda t: not t["state"]["worktree_loading"] and "ONLY_NEW_PREVIEW" in text(find(t, "worktree-diff") or {}), "new target published")
-
-
-@pytest.mark.p1
-@pytest.mark.parametrize("read", ["detail", "worktree"])
-def test_same_workspace_rescan_keeps_pending_read_owned_after_reindex(app_factory, isolated_git, monkeypatch, read):
-    from file_lease import hold_open
-    root = isolated_git / "workspace"
-    repo = make_repo(root / "z-target")
-    (repo / "pending.txt").write_text("pending target data\n", encoding="utf-8")
-    app = app_factory(root)
-    if read == "worktree":
-        app.select(0, repo)
-        app.tab("change")
-    if read == "detail":
-        # A non-HEAD local reference is enumerated only by the detail loader.
-        git(repo, "branch", "slow-branch")
-        target = repo / ".git" / "refs" / "heads" / "slow-branch"
-    else:
-        target = repo / "pending.txt"
-    with hold_open(target) as entered:
-        app.click("repo-0" if read == "detail" else "change-diff-0", await_operation=False)
-        entered()
-        make_repo(root / "a-new")
-        app.click("workspace-menu")
-        app.click("recent-workspace-0", await_operation=False)
-        app.wait(lambda t: not t["state"]["scanning"] and "a-new" in text(find(t, "repo-list") or t), "same workspace rescanned")
-    app.wait(lambda t: not t["state"]["loading_detail"] and not t["state"]["worktree_loading"] and t["state"].get("path") and Path(t["state"]["path"]).resolve() == repo.resolve(), "original request completes after repository reorder")
-    if read == "worktree":
-        assert "pending target data" in text(find(app.tree(), "worktree-diff"))
 
 
 @pytest.mark.p1

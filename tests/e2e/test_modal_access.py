@@ -4,7 +4,7 @@ import pytest
 from accessibility import control, controls
 from driver import find, git, make_repo, wait_for, walk
 from test_accessibility import activate
-from test_failure_recovery import branching_repo
+from git_fixtures import branching_repo
 
 
 def expand(item):
@@ -107,7 +107,7 @@ def test_menu_release_executes_one_fetch(app_factory, isolated_git, monkeypatch,
     import json
     import pyautogui
     from driver import commit_all, status
-    from test_sync import remote_fixture
+    from git_fixtures import remote_fixture
 
     root, repo, _, seed = remote_fixture(isolated_git)
     original = git(repo, "rev-parse", "origin/main")
@@ -139,7 +139,7 @@ def test_menu_release_executes_one_fetch(app_factory, isolated_git, monkeypatch,
 
 @pytest.mark.p1
 def test_disabled_worktree_and_remote_actions(app_factory, isolated_git):
-    from test_sync import remote_fixture
+    from git_fixtures import remote_fixture
 
     root, repo, _, _ = remote_fixture(isolated_git)
     git(repo, "checkout", "--detach")

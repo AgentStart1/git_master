@@ -1,6 +1,6 @@
 """Exercise system actions independently of pointer hit testing."""
 import sys
-from accessibility import controls
+from accessibility import control, controls
 from driver import make_repo, wait_for
 
 
@@ -64,16 +64,33 @@ def test_system_activation_opens_the_focused_canvas_commit(app_factory, isolated
 
     activate(app)
 
-    def card():
-        return next((c for c in controls(app.proc.pid, "Git Master")
-                     if oid[:7] in c.name and "Base commit" in c.name
-                     and c.role.lower() in ("button", "push button")), None)
+    key = f"commit-node-main-{oid}"
+    for label in ("Fetch", "Pull", "Push"):
+        disabled = control(app, f"no-remote-{label}")
+        assert not disabled.enabled and not disabled.can_activate, label
+    card = control(app, key)
+    assert oid[:7] in card.name and "Base commit" in card.name
+    assert card.role.lower() in ("button", "push button")
+    assert card.enabled and card.can_activate
 
-    wait_for(card, description="commit card by name and short OID").focus()
-    wait_for(lambda: card().focused, description="system focus on commit")
-    card().invoke()
+    def focused():
+        if sys.platform == "win32":
+            return card.native.element_info.element.CurrentHasKeyboardFocus
+        import pyatspi
+        # Event delivery and the client's state cache can lag behind grabFocus.
+        # Read the same object directly, without walking all preceding controls.
+        card.native.clear_cache()
+        state = card.native.getState()
+        assert not state.contains(pyatspi.STATE_DEFUNCT), "commit was replaced during focus"
+        assert state.contains(pyatspi.STATE_FOCUSABLE), "commit is not focusable"
+        return state.contains(pyatspi.STATE_FOCUSED)
+
+    app.window_geometry()
+    card.focus()
+    wait_for(focused, description="system focus on commit")
+    card.invoke()
     app.wait(lambda t: oid in text(find(t, "commit-details") or {}), "activated commit identity")
     app.click("close-commit-details")
     app.wait(lambda t: not find(t, "commit-details"), "details closed")
-    wait_for(lambda: card().focused, description="focus returned to originating commit")
+    wait_for(focused, description="focus returned to originating commit")
     assert git(repo, "rev-parse", "HEAD").strip() == oid

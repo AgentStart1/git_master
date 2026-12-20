@@ -23,7 +23,7 @@ def open_logs(app):
 
     def tree():
         started = time.perf_counter()
-        value = snapshot(app.proc.pid, logs.window_title, logs.expected_window)
+        value = snapshot(app.proc.pid, logs.window_title, logs.expected_window, logs.probe)
         # Capture the observation handed to the assertion, not a later failure-time read.
         if value and find(value, "logs-panel"):
             state = log_state(value)
@@ -346,7 +346,7 @@ def test_paused_read_errors_preserve_content_and_viewport(app_factory, isolated_
             probe.click()
             if mode == "late-status":
                 # Deliberately miss the manual result, without another click.
-                time.sleep(1.2)
+                probe.expect("自动读取", number=baseline + 2, newer_than=baseline + 1, error=True)
                 missed = f"missed refresh: expected {baseline + 1}, observed 自动读取 {baseline + 2}$"
                 with pytest.raises(AssertionError, match=missed):
                     probe.expect("手动刷新", number=baseline + 1, newer_than=baseline, error=True)
@@ -375,7 +375,7 @@ def test_paused_read_errors_preserve_content_and_viewport(app_factory, isolated_
     assert log_path(app, tree) == path
     assert find(tree, "logs-content")["text"] == original
     assert_same_anchor(tree, original_anchor)
-    logs.click("logs-follow")
+    probe.click("logs-follow")
     ready(logs, resumed)
     logs.wait(end_visible, "recovered pending logs followed")
 
@@ -510,7 +510,7 @@ def test_queued_manual_refresh_is_serial_and_inflight_result_obeys_pause(app_fac
     assert find(tree, "logs-content")["text"].endswith(first)
     assert second not in find(tree, "logs-content")["text"]
     assert_same_anchor(tree, original_anchor)
-    logs.click("logs-follow")
+    probe.click("logs-follow")
     tree = ready(logs, second)
     assert find(tree, "logs-content")["text"] == expected_second
     logs.wait(end_visible, "queued result followed after explicit resume")

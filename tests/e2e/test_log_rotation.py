@@ -4,6 +4,7 @@ import sys
 import uuid
 import pytest
 from accessibility import control
+from log_probe import LogProbe
 from driver import find, git
 from test_logs import (setup, open_logs, ready, log_path, log_state, end_visible,
                        anchor, assert_same_anchor, scroll_up_and_pause)
@@ -22,7 +23,6 @@ ROLLOVER = "new-year" if sys.platform == "linux" else "atomic-replace"
 
 
 def baseline_refresh(logs):
-    from log_probe import LogProbe
     probe = logs.probe or LogProbe(logs)
     return probe.fresh_auto(error=False)
 
@@ -34,6 +34,15 @@ def next_result(logs, before):
     assert read["stamp"] == ("自动读取", before + 1), "missed refresh during property reads"
     assert not read["error"], "first refresh failed"
     return read
+
+
+def published(logs, marker):
+    def visible(tree):
+        if not find(tree, "logs-panel") or not log_state(tree)["completed"]:
+            return False
+        assert not log_state(tree)["refresh_error"], "native read error before publication"
+        return marker in find(tree, "logs-content")["text"]
+    return logs.wait(visible, "completed native log publication")
 
 
 def stable(logs, read):
@@ -62,13 +71,12 @@ def test_rotation_replaces_the_tail_and_preserves_follow_mode(
     prefix = uuid.uuid4().hex
     # Both limits apply to the initial snapshot; replacement is deliberately short.
     old = "".join(f"OLD_{prefix}_{i}: {'中' * 50}\n" for i in range(3000)).encode()
-    before_tail = baseline_refresh(logs)
+    # GPUI checks the very first completion. Here verify the published bounded
+    # tail and painted rows without making desktop rendering race a one-second poll.
+    LogProbe(logs)
     path.write_bytes(old)
-    read = next_result(logs, before_tail)
-    assert read["truncated"] and read["text"].endswith("中" * 50)
-    tree = stable(logs, read)
-    assert f"OLD_{prefix}_2999" in find(tree, "logs-content")["text"]
-    assert log_state(tree)["completed"]
+    tree = published(logs, f"OLD_{prefix}_2999")
+    assert find(tree, "logs-content")["text"].endswith("中" * 50)
     logs.wait(end_visible, "old truncated tail is followed")
     assert log_state(tree)["truncated"]
     assert log_state(tree)["display_rows"] >= 1000
@@ -113,7 +121,7 @@ def test_rotation_replaces_the_tail_and_preserves_follow_mode(
         assert log_path(app, tree) == path
         assert find(tree, "logs-content")["text"] == original
         assert_same_anchor(tree, original_anchor)
-        logs.click("logs-follow")
+        logs.probe.click("logs-follow")
         tree = logs.wait(lambda t: log_state(t)["following"], "resume buffered replacement")
     assert find(tree, "logs-content")["text"] == replacement
     assert log_path(app, tree) == destination
@@ -226,8 +234,8 @@ def test_late_observer_cannot_accept_recovery_as_first_read(app_factory, isolate
 
 @pytest.mark.p1
 @pytest.mark.parametrize("payload", ["unicode", "rows"])
-def test_snapshot_across_refresh(app_factory, isolated_git, payload):
-    """Suspend an enumerated list until an independent read sees the next revision."""
+def test_native_bounded_tail(app_factory, isolated_git, payload):
+    """Check the actual native adapter after a short file becomes a truncated one."""
 
     app, _ = setup(app_factory, isolated_git)
     logs = open_logs(app)
@@ -241,20 +249,10 @@ def test_snapshot_across_refresh(app_factory, isolated_git, payload):
         lines = [f"OLD_{i}" for i in range(3000)]
         data = ("\n".join(lines) + "\n").encode()
         expected = "\n".join(lines[-2000:])
-    baseline = baseline_refresh(logs)
-    observations = []
-
-    def interrupted():
-        # The old list is held, but writing must still follow the actual baseline.
-        assert logs.probe.sample()[:2] == ("自动读取", baseline)
-        path.write_bytes(data)
-        observations.append(next_result(logs, baseline))
-
-    resumed = logs.probe.read(interrupt=interrupted)
-    first, = observations
-    samples = [first, resumed, logs.probe.read()]
-    assert all(r["text"] == expected and not r["error"] for r in samples)
-    assert all(r["stamp"] == ("自动读取", baseline + 1) for r in samples)
-    assert [r["truncated"] for r in samples] == [True, True, True]
-    assert resumed["retries"] == 1
-    stable(logs, first)
+    LogProbe(logs)
+    path.write_bytes(data)
+    tree = published(logs, expected[-32:])
+    assert find(tree, "logs-content")["text"] == expected
+    assert log_state(tree)["truncated"]
+    assert log_state(tree)["following"]
+    assert log_path(app, tree) == path
